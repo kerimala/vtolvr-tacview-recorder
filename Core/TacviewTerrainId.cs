@@ -8,6 +8,23 @@ namespace VTOLVRTacviewSPRecorder.Core;
 public static class TacviewTerrainId
 {
     public const string ManagedPrefix = "VTOLVR.";
+
+    /// <summary>
+    /// Version of the fingerprint's canonical input layout. Bump when the set
+    /// or meaning of hashed inputs changes. 2: source file modification times
+    /// are no longer hashed, and corners use the origin-independent projection.
+    /// </summary>
+    public const int FingerprintSchemaVersion = 2;
+
+    /// <summary>
+    /// Version of the exported RAW semantics (sampling lattice, quantization,
+    /// ocean policy, XML layout). Bump whenever the bytes produced for the same
+    /// terrain would change: TacviewTerrainCache.IsCurrent only checks a RAW
+    /// against its own checksum, so without a new MapId an outdated cache from
+    /// an earlier recorder version would be accepted as current.
+    /// </summary>
+    public const int ExportFormatVersion = 1;
+
     private const int MaxMapSegmentLength = 48;
     private const int FingerprintLength = 16;
 
@@ -136,7 +153,14 @@ public static class TacviewTerrainId
 
         input.Validate();
         var canonical = new StringBuilder(4096);
-        AppendCanonical(canonical, "schema", "1");
+        AppendCanonical(
+            canonical,
+            "schema",
+            FingerprintSchemaVersion.ToString(CultureInfo.InvariantCulture));
+        AppendCanonical(
+            canonical,
+            "export-format",
+            ExportFormatVersion.ToString(CultureInfo.InvariantCulture));
         AppendCanonical(canonical, "map", input.MapIdentity?.Trim() ?? string.Empty);
         AppendCanonical(canonical, "source", input.SourceSignature?.Trim() ?? string.Empty);
         AppendCanonical(canonical, "world-size", Format(input.WorldSizeMeters));

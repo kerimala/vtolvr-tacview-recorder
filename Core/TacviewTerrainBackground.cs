@@ -5,15 +5,22 @@ namespace VTOLVRTacviewSPRecorder.Core;
 
 public sealed class TacviewTerrainCacheProbe
 {
-    internal TacviewTerrainCacheProbe(bool isCurrent, string error)
+    internal TacviewTerrainCacheProbe(bool isCurrent, string error, bool canWrite = true)
     {
         IsCurrent = isCurrent;
         Error = error;
+        CanWrite = canWrite;
     }
 
     public bool IsCurrent { get; }
 
     public string Error { get; }
+
+    /// <summary>
+    /// False when the cache is not current and the terrain folder rejected a
+    /// write probe; exporting would only waste a full sampling pass.
+    /// </summary>
+    public bool CanWrite { get; }
 }
 
 public sealed class TacviewTerrainPayload
@@ -42,6 +49,10 @@ public sealed class TacviewTerrainPayload
 
 public static class TacviewTerrainBackground
 {
+    // Long enough that a concurrent game instance's in-flight write is never
+    // touched; short enough that crash leftovers do not accumulate.
+    private static readonly TimeSpan StaleTemporaryFileAge = TimeSpan.FromHours(1);
+
     // This Core-only type is the sole background-thread boundary for terrain.
     // The Core test project compiles without Unity, Assembly-CSharp, or VTOLAPI.
     public static Task<TacviewTerrainCacheProbe> CheckCacheAsync(
@@ -62,7 +73,23 @@ public static class TacviewTerrainBackground
         {
             try
             {
-                return new TacviewTerrainCacheProbe(cache.IsCurrent(definition), null);
+                try
+                {
+                    cache.DeleteStaleTemporaryFiles(StaleTemporaryFileAge, DateTime.UtcNow);
+                }
+                catch
+                {
+                    // Housekeeping must never block the cache check.
+                }
+
+                if (cache.IsCurrent(definition))
+                {
+                    return new TacviewTerrainCacheProbe(true, null);
+                }
+
+                return cache.CanWrite(definition, out string writeError)
+                    ? new TacviewTerrainCacheProbe(false, null)
+                    : new TacviewTerrainCacheProbe(false, writeError, canWrite: false);
             }
             catch (Exception ex)
             {

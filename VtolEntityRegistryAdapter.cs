@@ -9,6 +9,7 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
 {
     private const double RefreshIntervalSeconds = 2.0;
     private const double UnregistrationGraceSeconds = 0.25;
+    private const double MetadataPollIntervalSeconds = 10.0;
 
     private readonly VTMapManager _mapManager;
     private readonly EntityRegistry _registry;
@@ -234,7 +235,7 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
 
     private void OnActorRegistered(Actor actor)
     {
-        TrackActor(actor);
+        TrackActor(actor, forceMetadataRefresh: true);
     }
 
     private void OnActorUnregistered(Actor actor)
@@ -256,7 +257,10 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
         }
     }
 
-    private void TrackActor(Actor actor, bool isOwnshipHint = false)
+    private void TrackActor(
+        Actor actor,
+        bool isOwnshipHint = false,
+        bool forceMetadataRefresh = false)
     {
         bool isOwnship = actor != null && (isOwnshipHint || actor.isPlayer);
         if (!VtolActorClassifier.TryClassify(
@@ -270,16 +274,41 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
 
         try
         {
-            EntityMetadata metadata = VtolActorClassifier.BuildMetadata(actor, kind, isOwnship);
+            double nowSeconds = Time.realtimeSinceStartupAsDouble;
+            EntityMetadata metadata;
             if (_sources.TryGetValue(actor, out TrackedSource existing))
             {
                 _pendingUnregistrations.Remove(actor);
 
+                if (existing.Entity.Kind == kind &&
+                    (!isOwnship || existing.Entity.IsOwnship))
+                {
+                    // Team and designation changes already refresh metadata
+                    // through events. The periodic poll is only a safety net
+                    // for late display-name/unit-spawn data, so it runs at a
+                    // slower cadence than the 2 s actor discovery refresh.
+                    if (!forceMetadataRefresh &&
+                        nowSeconds < existing.NextMetadataRefreshSeconds)
+                    {
+                        return;
+                    }
+
+                    existing.NextMetadataRefreshSeconds =
+                        nowSeconds + MetadataPollIntervalSeconds;
+                    _registry.Register(
+                        actor,
+                        kind,
+                        existing.Entity.IsOwnship,
+                        VtolActorClassifier.BuildMetadata(actor, kind, existing.Entity.IsOwnship));
+                    return;
+                }
+
+                metadata = VtolActorClassifier.BuildMetadata(actor, kind, isOwnship);
                 if (existing.Entity.Kind != kind)
                 {
                     RemoveActor(actor, TacviewEntityRemovalReason.Deleted);
                 }
-                else if (isOwnship && !existing.Entity.IsOwnship)
+                else
                 {
                     if (_registry.PromoteToOwnship(
                         actor,
@@ -302,11 +331,10 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
 
                     return;
                 }
-                else
-                {
-                    _registry.Register(actor, kind, existing.Entity.IsOwnship, metadata);
-                    return;
-                }
+            }
+            else
+            {
+                metadata = VtolActorClassifier.BuildMetadata(actor, kind, isOwnship);
             }
 
             TrackedEntity tracked = _registry.Register(actor, kind, isOwnship, metadata);
@@ -324,7 +352,10 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
                 source,
                 teamHandler,
                 designationHandler,
-                CaptureCurrentTransform(source)));
+                CaptureCurrentTransform(source))
+            {
+                NextMetadataRefreshSeconds = nowSeconds + MetadataPollIntervalSeconds,
+            });
             NotifyActor(ActorTracked, actor, "tracked");
             Log($"{kind} registered: {tracked.ObjectId:X} '{tracked.Metadata.Name}' " +
                 $"({tracked.Metadata.Coalition}).");
@@ -476,13 +507,23 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
 
     private static void Unsubscribe(TrackedSource source)
     {
-        if (source.Actor == null)
+        // ReferenceEquals, not Unity's ==: a destroyed actor's managed object
+        // still holds our C# event handlers, and they must be released so the
+        // adapter is not kept reachable after the session ends.
+        if (ReferenceEquals(source.Actor, null))
         {
             return;
         }
 
-        source.Actor.OnSetTeam -= source.TeamHandler;
-        source.Actor.OnSetDesignation -= source.DesignationHandler;
+        try
+        {
+            source.Actor.OnSetTeam -= source.TeamHandler;
+            source.Actor.OnSetDesignation -= source.DesignationHandler;
+        }
+        catch
+        {
+            // Unity teardown must not prevent the rest of the removal.
+        }
     }
 
     private static string SafeActorName(Actor actor)
@@ -535,6 +576,8 @@ internal sealed class VtolEntityRegistryAdapter : IDisposable
         public EntityTransform? InitialTransform { get; private set; }
 
         public bool InitialSnapshotEmitted { get; private set; }
+
+        public double NextMetadataRefreshSeconds { get; set; }
 
         public bool SnapshotQueuedThisFrame { get; private set; }
 

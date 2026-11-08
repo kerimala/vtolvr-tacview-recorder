@@ -115,7 +115,10 @@ resolves every emitted sample before a `MapId` is prepared. Snapshotting,
 indexing, and topology resolution currently run synchronously on Unity's main
 thread; the resulting startup pause remains an open beta performance test. Export
 yields every four rows, and only Core file hashing/writes move to a worker
-thread. If terrain export fails, the ACMI recording continues.
+thread. Leftover temporary
+terrain files from an interrupted install are removed after an hour, and an
+unwritable terrain folder skips the export. If terrain export fails, the ACMI
+recording continues.
 
 Recorder-owned terrain files are installed only in the current user's folder:
 
@@ -145,7 +148,9 @@ If even that safety rewrite or the final atomic move fails, the recorder retains
 the recoverable `.acmi.tmp` instead of publishing an inconsistent final file.
 
 The suffix fingerprints the active terrain, its map settings, coordinates,
-source-file metadata, and a 65 x 65 sample grid. Mesh sources additionally
+source-file names and sizes (not modification times), and a 65 x 65 sample grid.
+Corner coordinates are computed independently of VTOL VR's floating origin, so
+a generated map keeps the same ID regardless of spawn point. Mesh sources additionally
 include their verified mesh identities, vertex/triangle metadata, transformed
 bounds, and selected hierarchy keys. If a creator changes terrain while reusing
 the same VTOL map ID, a new terrain ID is normally generated; old files are

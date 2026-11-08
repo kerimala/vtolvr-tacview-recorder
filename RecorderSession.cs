@@ -36,6 +36,9 @@ internal sealed class RecorderSession : IDisposable
     private VtolTerrainExporter _terrainExporter;
     private string _terrainMapId;
     private double _sessionStartRealtime;
+    private double _currentTickTime;
+    // Cached once so the 40 Hz sampling loop does not allocate a closure per tick.
+    private readonly Action<TrackedEntity, string> _logSkippedEntityAtCurrentTick;
     private bool _isActive;
 
     public RecorderSession(
@@ -52,6 +55,8 @@ internal sealed class RecorderSession : IDisposable
         _mapManager = mapManager ?? throw new ArgumentNullException(nameof(mapManager));
         _scenario = scenarioToken as VTScenario ??
             throw new ArgumentException("The scenario token must be the active VTScenario.", nameof(scenarioToken));
+        _logSkippedEntityAtCurrentTick = (entity, reason) =>
+            LogSkippedEntity(_currentTickTime, entity, reason);
     }
 
     public bool IsActive => _isActive;
@@ -287,11 +292,12 @@ internal sealed class RecorderSession : IDisposable
             _missionContextAdapter.AppendSamplingTargetsTo(_samplingTargets);
             ForgetRemovedEntities();
 
+            _currentTickTime = now;
             _frameCollector.Collect(
                 now,
                 _samplingTargets,
                 _transformUpdates,
-                (entity, reason) => LogSkippedEntity(now, entity, reason));
+                _logSkippedEntityAtCurrentTick);
 
             for (int index = 0; index < _transformUpdates.Count; index++)
             {

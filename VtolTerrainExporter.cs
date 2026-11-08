@@ -236,7 +236,6 @@ internal sealed class VtolTerrainExporter : IDisposable
     {
         return VtolTerrainSourceFactory.IsSourceAvailable(mapManager, out error);
     }
-
     public void Start()
     {
         if (_disposed)
@@ -332,16 +331,21 @@ internal sealed class VtolTerrainExporter : IDisposable
         TacviewTerrainCacheProbe cacheProbe = cacheCheck.GetAwaiter().GetResult();
         if (cacheProbe.IsCurrent)
         {
-            if (_cache.IsCurrent(_definition))
-            {
-                _terrainReady = true;
-                Log($"Tacview terrain cache is current: {_definition.TerrainId}");
-                yield break;
-            }
+            // The worker just hashed the cache. It is re-verified once more on
+            // disk when the mission ends (VerifyTerrainReadyOnDisk) before the
+            // MapId is activated, so a second 2 MB hash on Unity's main thread
+            // here would only add a frame hitch.
+            _terrainReady = true;
+            Log($"Tacview terrain cache is current: {_definition.TerrainId}");
+            yield break;
+        }
 
+        if (!cacheProbe.CanWrite)
+        {
             LogWarn(
-                $"Tacview terrain cache changed after verification for '{_definition.TerrainId}'. " +
-                "The companion will attempt a safe rebuild.");
+                $"Tacview terrain folder is not writable for '{_definition.TerrainId}': {cacheProbe.Error}. " +
+                "Skipping terrain export; ACMI recording continues without a MapId.");
+            yield break;
         }
 
         if (!string.IsNullOrWhiteSpace(cacheProbe.Error))
@@ -355,8 +359,23 @@ internal sealed class VtolTerrainExporter : IDisposable
         VtolMeshTerrainSource meshTerrainSource = _source as VtolMeshTerrainSource;
         for (int row = 0; row < _definition.Height; row++)
         {
-            if (_disposed || !_source.IsAvailable)
+            if (_disposed)
             {
+                yield break;
+            }
+
+            // The Akutan raster is an immutable snapshot resolved before MapId
+            // preparation, so its 35-mesh live check only needs to run at the
+            // start and end of the export, not on every one of its 508 rows.
+            bool checkAvailability = meshTerrainSource == null ||
+                row == 0 ||
+                row == _definition.Height - 1;
+            if (checkAvailability && !_source.IsAvailable)
+            {
+                LogWarn(
+                    $"Tacview terrain source '{_source.Description}' became unavailable at row {row} of " +
+                    $"{_definition.Height}; terrain export for '{_definition.TerrainId}' stopped. " +
+                    "ACMI recording continues without a MapId.");
                 yield break;
             }
 
@@ -418,14 +437,10 @@ internal sealed class VtolTerrainExporter : IDisposable
                 "ACMI recording continues without changing Tacview's installation.");
             yield break;
         }
-        if (!_cache.IsCurrent(_definition))
-        {
-            LogWarn(
-                $"Tacview terrain export for '{_definition.TerrainId}' did not pass its final cache verification. " +
-                "ACMI recording continues and the MapId will not be activated.");
-            yield break;
-        }
 
+        // TryInstall verified the RAW against its checksum before publishing
+        // the XML, on the worker thread. The authoritative on-disk check runs
+        // once at mission end before the MapId is activated.
         _terrainReady = true;
 
         Log(
@@ -493,7 +508,44 @@ internal sealed class VtolTerrainExporter : IDisposable
         Vector3 worldPoint = VTMapManager.GlobalToWorldPoint(
             new Vector3D(globalX, 0.0, globalZ));
         Vector3D gpsPoint = mapManager.WorldPositionToGPSCoords(worldPoint);
-        return new TacviewTerrainGeoPoint(gpsPoint.y, gpsPoint.x);
+        var gamePoint = new TacviewTerrainGeoPoint(gpsPoint.y, gpsPoint.x);
+
+        // The game's projection goes through a float world position whose
+        // rounding depends on the floating-origin offset. Corners feed both the
+        // terrain fingerprint and the XML, so use the origin-independent double
+        // replica whenever it agrees with the game (it always should unless a
+        // game update changed the projection).
+        try
+        {
+            double scenarioLatitude = 0.0;
+            double scenarioLongitude = 0.0;
+            if (mapManager.map != null)
+            {
+                mapManager.GetScenarioLocation(out float latitude, out float longitude);
+                scenarioLatitude = latitude;
+                scenarioLongitude = longitude;
+            }
+
+            TacviewTerrainGeoPoint exactPoint = VtolGeodeticProjection.FromGlobal(
+                globalX,
+                globalZ,
+                scenarioLatitude,
+                scenarioLongitude);
+            if (VtolGeodeticProjection.AgreesWith(exactPoint, gamePoint))
+            {
+                return exactPoint;
+            }
+
+            LogWarn(
+                "Tacview terrain corner projection differs from VTOL VR's GPS conversion; " +
+                "using the game's value. The terrain MapId may vary between sessions.");
+        }
+        catch (Exception ex)
+        {
+            LogWarn($"Origin-independent terrain corner projection failed; using the game's value: {ex.Message}");
+        }
+
+        return gamePoint;
     }
 
     private static string GetMapIdentity(VTMapManager mapManager, VTScenario scenario)

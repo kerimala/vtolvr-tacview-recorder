@@ -51,8 +51,11 @@ internal sealed class VtolGunTracerAdapter : IDisposable
     private readonly List<Bullet> _bulletsToRemove = new List<Bullet>();
     private readonly Dictionary<VTOLCannon, Actor> _cannonOwners =
         new Dictionary<VTOLCannon, Actor>(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<Actor> _activeOwners =
-        new HashSet<Actor>(ReferenceEqualityComparer.Instance);
+    private readonly OwnerReconciliationQueue _ownerQueue = new OwnerReconciliationQueue();
+    private readonly HashSet<Gun> _foundGuns =
+        new HashSet<Gun>(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<VTOLCannon> _foundCannons =
+        new HashSet<VTOLCannon>(ReferenceEqualityComparer.Instance);
     private readonly List<Actor> _ownersToRemove = new List<Actor>();
     private double _nextOwnerComponentResyncTime;
     private double _nextWarningTime;
@@ -125,6 +128,11 @@ internal sealed class VtolGunTracerAdapter : IDisposable
         // transform and emits only its normal final snapshot/Delete; no hit or
         // timeout event is invented for owner teardown.
         TerminateOwnerBullets(owner);
+        _ownerQueue.Forget(owner);
+
+        // An owner without a Gun or VTOLCannon component is itself the cadence
+        // key (see OnBulletFired); release that state with the owner.
+        _tracers.ForgetEmitter(owner);
 
         if (_owners.TryGetValue(owner, out OwnerSubscriptions subscriptions))
         {
@@ -154,6 +162,7 @@ internal sealed class VtolGunTracerAdapter : IDisposable
             ReconcileOwnerSubscriptions(nowSeconds, activeActors);
         }
 
+        ProcessOwnerReconciliationQueue();
         _tracers.Refresh(nowSeconds);
     }
 
@@ -196,7 +205,7 @@ internal sealed class VtolGunTracerAdapter : IDisposable
         }
 
         _owners.Clear();
-        _activeOwners.Clear();
+        _ownerQueue.Clear();
         _ownersToRemove.Clear();
         _bullets.Clear();
         _bulletsToRemove.Clear();
@@ -223,29 +232,15 @@ internal sealed class VtolGunTracerAdapter : IDisposable
         }
 
         _nextOwnerComponentResyncTime = nowSeconds + OwnerComponentResyncIntervalSeconds;
-        _activeOwners.Clear();
-        for (int index = 0; index < activeActors.Count; index++)
-        {
-            Actor root = GetRootActor(activeActors[index]);
-            if (root == null || !_activeOwners.Add(root))
-            {
-                continue;
-            }
 
-            if (_owners.TryGetValue(root, out OwnerSubscriptions existing))
-            {
-                existing.Reconcile(root, this);
-            }
-            else
-            {
-                TrackOwner(root);
-            }
-        }
+        // Snapshot now; the per-owner hierarchy scans are spread over the
+        // following ticks by ProcessOwnerReconciliationQueue.
+        _ownerQueue.BeginCycle(activeActors, GetRootActor);
 
         _ownersToRemove.Clear();
         foreach (Actor owner in _owners.Keys)
         {
-            if (!_activeOwners.Contains(owner))
+            if (!_ownerQueue.IsInSnapshot(owner))
             {
                 _ownersToRemove.Add(owner);
             }
@@ -257,7 +252,16 @@ internal sealed class VtolGunTracerAdapter : IDisposable
         }
 
         _ownersToRemove.Clear();
-        _activeOwners.Clear();
+    }
+
+    private void ProcessOwnerReconciliationQueue()
+    {
+        _ownerQueue.BeginTick();
+        while (_ownerQueue.TryDequeue(out Actor owner))
+        {
+            // TrackOwner reconciles an existing owner and attaches a new one.
+            TrackOwner(owner);
+        }
     }
 
     private void OnGunFiredBullet(Gun gun, Actor owner, Ray ray, float speed)
@@ -299,11 +303,36 @@ internal sealed class VtolGunTracerAdapter : IDisposable
     {
         Gun gun = _pendingGun;
         VTOLCannon cannon = _pendingCannon;
-        Actor ownerHint = sourceActor ?? _pendingEmitterOwner;
-        object emitter = (object)gun ?? (object)cannon ?? (object)ownerHint;
+        // Explicit Unity null checks: `??` would prefer a destroyed object.
+        Actor ownerHint = sourceActor != null ? sourceActor : _pendingEmitterOwner;
+        object emitter = gun != null
+            ? (object)gun
+            : cannon != null
+                ? (object)cannon
+                : ownerHint != null ? (object)ownerHint : null;
         ClearPendingContext();
 
         if (_disposed || bullet == null || emitter == null)
+        {
+            return;
+        }
+
+        // Pool reuse must never inherit an earlier ACMI generation. Normally
+        // OnDisable/OnEnable closes it first; this final guard handles a game
+        // teardown ordering where Fire arrives before either callback. It runs
+        // before every early return below, so a reused Bullet that is not
+        // sampled this time still closes its previous generation instead of
+        // dragging the old tracer along the new shot.
+        if (_bullets.TryGetValue(bullet, out TrackedBullet previous))
+        {
+            _tracers.Terminate(previous.Handle);
+            _bullets.Remove(bullet);
+        }
+
+        // Most rounds of a ~100 rounds/s gun fall outside the sampling budget.
+        // Reject them before mapping a transform or allocating a request.
+        double nowSeconds = Time.realtimeSinceStartupAsDouble;
+        if (!_tracers.CanSpawn(emitter, nowSeconds))
         {
             return;
         }
@@ -316,15 +345,6 @@ internal sealed class VtolGunTracerAdapter : IDisposable
             // skipped. This also makes callbacks arriving after owner teardown
             // no-op instead of creating an orphaned generation.
             return;
-        }
-
-        // Pool reuse must never inherit an earlier ACMI generation. Normally
-        // OnDisable/OnEnable closes it first; this final guard handles a game
-        // teardown ordering where Fire arrives before either callback.
-        if (_bullets.TryGetValue(bullet, out TrackedBullet previous))
-        {
-            _tracers.Terminate(previous.Handle);
-            _bullets.Remove(bullet);
         }
 
         string name = gun != null
@@ -351,7 +371,7 @@ internal sealed class VtolGunTracerAdapter : IDisposable
             parent.ObjectId);
         if (_tracers.TrySpawn(
             request,
-            Time.realtimeSinceStartupAsDouble,
+            nowSeconds,
             out GunTracerHandle handle))
         {
             _bullets[bullet] = new TrackedBullet(owner, handle);
@@ -714,7 +734,8 @@ internal sealed class VtolGunTracerAdapter : IDisposable
                 return;
             }
 
-            var foundGuns = new HashSet<Gun>(ReferenceEqualityComparer.Instance);
+            HashSet<Gun> foundGuns = adapter._foundGuns;
+            foundGuns.Clear();
             Gun[] guns = owner.GetComponentsInChildren<Gun>(true);
             for (int index = 0; index < guns.Length; index++)
             {
@@ -752,8 +773,10 @@ internal sealed class VtolGunTracerAdapter : IDisposable
             }
 
             _gunsToRemove.Clear();
+            foundGuns.Clear();
 
-            var foundCannons = new HashSet<VTOLCannon>(ReferenceEqualityComparer.Instance);
+            HashSet<VTOLCannon> foundCannons = adapter._foundCannons;
+            foundCannons.Clear();
             VTOLCannon[] cannons = owner.GetComponentsInChildren<VTOLCannon>(true);
             for (int index = 0; index < cannons.Length; index++)
             {
@@ -785,6 +808,7 @@ internal sealed class VtolGunTracerAdapter : IDisposable
             }
 
             _cannonsToRemove.Clear();
+            foundCannons.Clear();
         }
 
         public void Dispose(VtolGunTracerAdapter adapter)

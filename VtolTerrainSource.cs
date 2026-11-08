@@ -677,7 +677,10 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
     private const int ExpectedAkutanGridPlatoonCount = 34;
 
     private readonly VTMapManager _mapManager;
-    private readonly TacviewMeshTerrainGrid _grid;
+    // Only the grid extent is needed after construction. Holding the full
+    // TacviewMeshTerrainGrid (~1.15M triangles plus its spatial index, about
+    // 140 MB) for the whole mission was unnecessary memory pressure in VR.
+    private readonly MeshGridExtent _grid;
     private readonly TacviewAkutanRaster _resolvedRaster;
     private readonly IReadOnlyList<RuntimeMeshCollider> _runtimeMeshes;
 
@@ -711,7 +714,7 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
         IReadOnlyList<RuntimeMeshCollider> runtimeMeshes)
     {
         _mapManager = mapManager;
-        _grid = grid ?? throw new ArgumentNullException(nameof(grid));
+        _grid = new MeshGridExtent(grid ?? throw new ArgumentNullException(nameof(grid)));
         _resolvedRaster = resolvedRaster ?? throw new ArgumentNullException(nameof(resolvedRaster));
         _runtimeMeshes = runtimeMeshes;
         SourceSignature = VtolTerrainSourceSignatures.BuildMesh(grid, runtimeMeshes);
@@ -1389,6 +1392,43 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
         return false;
     }
 
+    private readonly struct MeshGridExtent
+    {
+        public MeshGridExtent(TacviewMeshTerrainGrid grid)
+        {
+            SourceWidth = grid.SourceWidth;
+            SourceHeight = grid.SourceHeight;
+            ExportWidth = grid.ExportWidth;
+            ExportHeight = grid.ExportHeight;
+            MinX = grid.MinX;
+            MinZ = grid.MinZ;
+            MaxX = grid.MaxX;
+            MaxZ = grid.MaxZ;
+            WidthMeters = grid.WidthMeters;
+            HeightMeters = grid.HeightMeters;
+        }
+
+        public int SourceWidth { get; }
+
+        public int SourceHeight { get; }
+
+        public int ExportWidth { get; }
+
+        public int ExportHeight { get; }
+
+        public double MinX { get; }
+
+        public double MinZ { get; }
+
+        public double MaxX { get; }
+
+        public double MaxZ { get; }
+
+        public double WidthMeters { get; }
+
+        public double HeightMeters { get; }
+    }
+
     internal sealed class RuntimeMeshCollider
     {
         private readonly int _definitionIndex;
@@ -1834,11 +1874,14 @@ internal static class VtolTerrainSourceSignatures
                 return;
             }
 
+            // The modification time is deliberately not hashed: a Workshop
+            // re-download or file copy touches it without changing the
+            // terrain, which minted a new MapId and a duplicate ~2 MB cache.
+            // Content edits still change the length and/or the sampled heights.
             var info = new FileInfo(filePath);
             AppendPart(signature, "file");
             AppendPart(signature, info.Name.ToLowerInvariant());
             AppendPart(signature, info.Length.ToString(CultureInfo.InvariantCulture));
-            AppendPart(signature, info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture));
         }
         catch (Exception ex)
         {

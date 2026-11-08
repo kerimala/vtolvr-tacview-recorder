@@ -46,6 +46,7 @@ public interface IAtomicTerrainFileWriter
 
 public sealed class TacviewTerrainCache
 {
+    internal const string TemporaryMarker = ".tmp-";
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
     private readonly string _rootDirectory;
     private readonly IAtomicTerrainFileWriter _fileWriter;
@@ -104,6 +105,136 @@ public sealed class TacviewTerrainCache
         return string.Equals(expectedHash, actualHash, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Checks that a recorder-owned file can be created in the terrain folder,
+    /// so an unwritable folder is detected before a full terrain sampling pass.
+    /// The probe uses the same temporary naming as an atomic install and is
+    /// deleted on close; an orphan is removed by
+    /// <see cref="DeleteStaleTemporaryFiles"/>.
+    /// </summary>
+    public bool CanWrite(TacviewTerrainDefinition definition, out string error)
+    {
+        if (definition == null)
+        {
+            throw new ArgumentNullException(nameof(definition));
+        }
+
+        try
+        {
+            Directory.CreateDirectory(_rootDirectory);
+            string probePath = ResolveManagedFile(definition.RawFileName) +
+                TemporaryMarker + Guid.NewGuid().ToString("N");
+            using (new FileStream(
+                probePath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                1,
+                FileOptions.DeleteOnClose))
+            {
+            }
+
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (
+            ex is IOException ||
+            ex is UnauthorizedAccessException ||
+            ex is NotSupportedException ||
+            ex is System.Security.SecurityException)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Deletes this recorder's own temporary install files (left behind when
+    /// the game was killed mid-write) that are older than
+    /// <paramref name="minimumAge"/>. Only names of the exact form
+    /// <c>VTOLVR.&lt;id&gt;.(raw|xml|sha256).tmp-&lt;32 hex&gt;</c> are touched, so
+    /// another program's files and active concurrent writes are left alone.
+    /// </summary>
+    public int DeleteStaleTemporaryFiles(TimeSpan minimumAge, DateTime utcNow)
+    {
+        if (!Directory.Exists(_rootDirectory))
+        {
+            return 0;
+        }
+
+        int deleted = 0;
+        foreach (string path in Directory.EnumerateFiles(
+            _rootDirectory,
+            TacviewTerrainId.ManagedPrefix + "*" + TemporaryMarker + "*"))
+        {
+            if (!IsRecorderTemporaryFileName(Path.GetFileName(path)))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (utcNow - File.GetLastWriteTimeUtc(path) < minimumAge)
+                {
+                    continue;
+                }
+
+                File.Delete(path);
+                deleted++;
+            }
+            catch (IOException)
+            {
+                // In use or already removed; a later session retries.
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return deleted;
+    }
+
+    internal static bool IsRecorderTemporaryFileName(string fileName)
+    {
+        if (string.IsNullOrEmpty(fileName))
+        {
+            return false;
+        }
+
+        int marker = fileName.LastIndexOf(TemporaryMarker, StringComparison.Ordinal);
+        if (marker <= 0)
+        {
+            return false;
+        }
+
+        string suffix = fileName.Substring(marker + TemporaryMarker.Length);
+        if (suffix.Length != 32)
+        {
+            return false;
+        }
+
+        for (int index = 0; index < suffix.Length; index++)
+        {
+            char character = suffix[index];
+            if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')))
+            {
+                return false;
+            }
+        }
+
+        string targetName = fileName.Substring(0, marker);
+        string extension = Path.GetExtension(targetName);
+        if (!(extension.Equals(".raw", StringComparison.Ordinal) ||
+            extension.Equals(".xml", StringComparison.Ordinal) ||
+            extension.Equals(".sha256", StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        return TacviewTerrainId.IsManaged(
+            targetName.Substring(0, targetName.Length - extension.Length));
+    }
+
     public TacviewTerrainInstallResult TryInstall(
         TacviewTerrainDefinition definition,
         byte[] rawBytes)
@@ -154,6 +285,24 @@ public sealed class TacviewTerrainCache
         }
         catch (Exception ex)
         {
+            // Another game instance or session may have installed the same
+            // terrain ID concurrently and won the race. If the files on disk
+            // now verify, the terrain is usable and the MapId can stay active.
+            if (paths != null && definition != null)
+            {
+                try
+                {
+                    if (IsCurrent(definition))
+                    {
+                        return Result(TacviewTerrainInstallStatus.AlreadyCurrent, paths, null);
+                    }
+                }
+                catch
+                {
+                    // Report the original failure below.
+                }
+            }
+
             return Result(
                 TacviewTerrainInstallStatus.Failed,
                 paths,
@@ -266,7 +415,7 @@ public sealed class TacviewTerrainCache
             string directory = Path.GetDirectoryName(targetPath);
             string temporaryPath = Path.Combine(
                 directory,
-                Path.GetFileName(targetPath) + ".tmp-" + Guid.NewGuid().ToString("N"));
+                Path.GetFileName(targetPath) + TemporaryMarker + Guid.NewGuid().ToString("N"));
 
             try
             {
@@ -288,7 +437,16 @@ public sealed class TacviewTerrainCache
                 }
                 else
                 {
-                    File.Move(temporaryPath, targetPath);
+                    try
+                    {
+                        File.Move(temporaryPath, targetPath);
+                    }
+                    catch (IOException) when (File.Exists(targetPath))
+                    {
+                        // A concurrent writer published the target between the
+                        // existence check and the move; replace it atomically.
+                        File.Replace(temporaryPath, targetPath, null);
+                    }
                 }
             }
             finally

@@ -35,6 +35,39 @@ public sealed class GunTracerCoreTests
     }
 
     [Fact]
+    public void CanSpawnMatchesTrySpawnBudgetsWithoutRecordingAnEmission()
+    {
+        var tracers = new GunTracerRegistry(
+            new EntityRegistry(),
+            new GunTracerSettings(
+                maximumTracersPerGunPerSecond: 2,
+                maximumTracersPerSecond: 3,
+                activeTracerCap: 32,
+                sampleIntervalSeconds: 0.025));
+        object gun = new object();
+        object otherGun = new object();
+        var source = new MutableSource(Transform());
+
+        Assert.False(tracers.CanSpawn(null, 0.0));
+        for (int check = 0; check < 5; check++)
+        {
+            // Repeated pre-checks must not consume budget.
+            Assert.True(tracers.CanSpawn(gun, 0.0));
+        }
+
+        Assert.True(tracers.TrySpawn(Request(gun, source), 0.0, out GunTracerHandle _));
+        Assert.True(tracers.TrySpawn(Request(gun, source), 0.1, out GunTracerHandle _));
+        Assert.False(tracers.CanSpawn(gun, 0.2));
+        Assert.False(tracers.TrySpawn(Request(gun, source), 0.2, out GunTracerHandle _));
+
+        Assert.True(tracers.CanSpawn(otherGun, 0.2));
+        Assert.True(tracers.TrySpawn(Request(otherGun, source), 0.2, out GunTracerHandle _));
+        Assert.False(tracers.CanSpawn(new object(), 0.3));
+
+        Assert.True(tracers.CanSpawn(gun, 1.1));
+    }
+
+    [Fact]
     public void GlobalAndActiveCapsAreIndependentAndHardBounded()
     {
         var globalRegistry = new GunTracerRegistry(

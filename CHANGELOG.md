@@ -3,6 +3,35 @@
 This file records intended community-visible changes. It does not mean that a
 version has been published.
 
+## Unreleased
+
+### Fixed
+
+- Removed a periodic frame hitch in busy missions: the 5-second weapon and gun
+  re-scan now only attaches new launchers and is spread over about a second of
+  ticks instead of rebuilding every unit's subscriptions in one frame.
+- Rocket impacts and missed missiles no longer appear as "destroyed" in the
+  event log. A guided weapon that detonates on its tracked target keeps its
+  Destroyed event; a miss with a known shooter keeps its Timeout "Miss" event.
+- Missile `LockedTarget` now follows lock-after-launch shots and retargets.
+- Finished missiles and pooled rockets can no longer reappear as short-lived
+  ghost objects from the fired-list safety resync.
+- Gun rounds outside the sampling budget are rejected before any work is done.
+- Lower steady allocation churn: actor metadata is re-polled every 10 s instead
+  of every 2 s (team/designation events still update it immediately), and the
+  sampling loop no longer allocates a closure per tick.
+- Event handlers on destroyed actors are released at removal.
+- The ~140 MB Akutan triangle grid is released once the heightfield is
+  resolved instead of being kept for the whole mission.
+- Terrain MapIds no longer depend on the floating-origin offset (generated
+  maps) or on map-file modification times. Existing terrain caches get a new ID
+  once, so each map is exported one more time; old files remain for old
+  recordings.
+- Terrain installs tolerate a concurrent install of the same ID, clean up
+  their own stale temporary files, skip sampling when the terrain folder is not
+  writable, log when an export stops early, and no longer re-hash the RAW on
+  the main thread after the worker verified it.
+
 ## Community beta — 0.5.2-beta.1 (2026-11-08)
 
 - Fix mission startup when VTOLAPI fails to initialize or never emits its scene
