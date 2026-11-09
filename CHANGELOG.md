@@ -13,7 +13,9 @@ version has been published.
 - Rocket impacts and missed missiles no longer appear as "destroyed" in the
   event log. A guided weapon that detonates on its tracked target keeps its
   Destroyed event; a miss with a known shooter keeps its Timeout "Miss" event.
-- Missile `LockedTarget` now follows lock-after-launch shots and retargets.
+- Missile `LockedTarget` now follows lock-after-launch shots and retargets,
+  and infrared missiles (for example the AIRS-T) show the target their heat
+  seeker is tracking.
 - Finished missiles and pooled rockets can no longer reappear as short-lived
   ghost objects from the fired-list safety resync.
 - Gun rounds outside the sampling budget are rejected before any work is done.

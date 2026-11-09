@@ -1086,11 +1086,29 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
             return missile.radarLock.actor;
         }
 
-        return missile.opticalTargetActor != null
-            ? missile.opticalTargetActor
-            : missile.antiRadTargetActor != null
-                ? missile.antiRadTargetActor
-                : null;
+        if (missile.opticalTargetActor != null)
+        {
+            return missile.opticalTargetActor;
+        }
+
+        if (missile.antiRadTargetActor != null)
+        {
+            return missile.antiRadTargetActor;
+        }
+
+        // Infrared missiles (for example the AIRS-T) have no radar, optical or
+        // anti-radiation target. HeatSeeker.TrackHeat sets likelyTargetActor
+        // together with seekerLock, so a positive lock means the seeker is
+        // currently tracking that actor's heat.
+        HeatSeeker heatSeeker = missile.heatSeeker;
+        if (heatSeeker != null &&
+            heatSeeker.seekerLock > 0f &&
+            heatSeeker.likelyTargetActor != null)
+        {
+            return heatSeeker.likelyTargetActor;
+        }
+
+        return null;
     }
 
     private static Actor GetRootActor(Actor actor)
