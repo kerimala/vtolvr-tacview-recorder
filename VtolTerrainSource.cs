@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using UnityEngine;
 using VTOLVRTacviewSPRecorder.Core;
 
@@ -677,12 +679,20 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
     private const int ExpectedAkutanGridPlatoonCount = 34;
 
     private readonly VTMapManager _mapManager;
-    // Only the grid extent is needed after construction. Holding the full
+    private readonly TacviewMeshTerrainLayout _layout;
+    // Only the (spawn-stable, whole-metre) extent is kept. The full
     // TacviewMeshTerrainGrid (~1.15M triangles plus its spatial index, about
-    // 140 MB) for the whole mission was unnecessary memory pressure in VR.
+    // 140 MB) is dropped as soon as the heightfield has been resolved.
     private readonly MeshGridExtent _grid;
-    private readonly TacviewAkutanRaster _resolvedRaster;
     private readonly IReadOnlyList<RuntimeMeshCollider> _runtimeMeshes;
+    private readonly long _snapshotMilliseconds;
+    // The triangle snapshot is captured on Unity's thread before the ACMI
+    // header is written; it is handed to a worker thread only if the terrain
+    // cache is not already current, and released either way.
+    private List<TacviewMeshTerrainTriangle> _snapshot;
+    private Task<TacviewMeshTerrainBuild> _buildTask;
+    private CancellationTokenSource _buildCancellation;
+    private TacviewAkutanRaster _resolvedRaster;
 
     internal readonly struct VerifiedMeshDefinition
     {
@@ -709,15 +719,169 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
 
     private VtolMeshTerrainSource(
         VTMapManager mapManager,
-        TacviewMeshTerrainGrid grid,
-        TacviewAkutanRaster resolvedRaster,
-        IReadOnlyList<RuntimeMeshCollider> runtimeMeshes)
+        TacviewMeshTerrainLayout layout,
+        List<TacviewMeshTerrainTriangle> snapshot,
+        IReadOnlyList<RuntimeMeshCollider> runtimeMeshes,
+        string geometryHash,
+        long snapshotMilliseconds)
     {
         _mapManager = mapManager;
-        _grid = new MeshGridExtent(grid ?? throw new ArgumentNullException(nameof(grid)));
-        _resolvedRaster = resolvedRaster ?? throw new ArgumentNullException(nameof(resolvedRaster));
+        _layout = layout ?? throw new ArgumentNullException(nameof(layout));
+        _grid = new MeshGridExtent(layout);
+        _snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
         _runtimeMeshes = runtimeMeshes;
-        SourceSignature = VtolTerrainSourceSignatures.BuildMesh(grid, runtimeMeshes);
+        _snapshotMilliseconds = snapshotMilliseconds;
+        SourceSignature = VtolTerrainSourceSignatures.BuildMesh(layout, geometryHash, runtimeMeshes);
+    }
+
+    /// <summary>True once the 508x508 heightfield has been resolved.</summary>
+    internal bool HasResolvedRaster => _resolvedRaster != null;
+
+    /// <summary>
+    /// Drops the triangle snapshot without building, used when the terrain
+    /// cache for this MapId is already current or cannot be written.
+    /// </summary>
+    internal void ReleaseSnapshot()
+    {
+        _snapshot = null;
+    }
+
+    /// <summary>
+    /// Starts (once) the background index/lattice build and returns it. Must
+    /// be called on Unity's thread; the snapshot is handed to the worker and
+    /// no longer referenced here.
+    /// </summary>
+    internal Task StartRasterBuild()
+    {
+        if (_buildTask != null)
+        {
+            return _buildTask;
+        }
+
+        List<TacviewMeshTerrainTriangle> snapshot = _snapshot;
+        _snapshot = null;
+        if (snapshot == null)
+        {
+            throw new InvalidOperationException(
+                "The Akutan terrain snapshot was already released; the heightfield cannot be built.");
+        }
+
+        _buildCancellation = new CancellationTokenSource();
+        _buildTask = TacviewMeshTerrainBackground.BuildAkutanAsync(
+            snapshot,
+            MaximumMeshExportDimension,
+            _buildCancellation.Token);
+        return _buildTask;
+    }
+
+    /// <summary>
+    /// Adopts a completed background build on Unity's thread. Fails closed when
+    /// the build failed, the resolved grid does not match the layout the MapId
+    /// was prepared from, or the live terrain changed meanwhile.
+    /// </summary>
+    internal bool TryCompleteRasterBuild(out string error, out bool deterministicFailure)
+    {
+        error = null;
+        deterministicFailure = false;
+        if (_resolvedRaster != null)
+        {
+            return true;
+        }
+
+        Task<TacviewMeshTerrainBuild> task = _buildTask;
+        if (task == null || !task.IsCompleted)
+        {
+            error = "The Akutan heightfield build has not completed.";
+            return false;
+        }
+
+        // Release the task (and through it the ~140 MB grid) whatever happens.
+        _buildTask = null;
+        DisposeBuildCancellation();
+        if (task.IsCanceled)
+        {
+            error = "The Akutan heightfield build was cancelled.";
+            return false;
+        }
+
+        if (task.IsFaulted)
+        {
+            Exception failure = task.Exception?.GetBaseException();
+            error = failure == null
+                ? "The Akutan heightfield build failed."
+                : failure.GetType().Name + ": " + failure.Message;
+            // The grid builder and resolver reject invalid geometry or
+            // topology (ambiguity, enclosed holes, caps) with these types;
+            // the same geometry would fail again. Resource failures such as
+            // OutOfMemoryException may succeed in a later mission.
+            deterministicFailure =
+                (failure is InvalidOperationException && !(failure is ObjectDisposedException)) ||
+                failure is ArgumentException;
+            return false;
+        }
+
+        TacviewMeshTerrainBuild build = task.Result;
+        if (!_layout.Matches(build.Grid))
+        {
+            error = "The resolved Akutan grid does not match the layout its MapId was prepared from.";
+            deterministicFailure = true;
+            return false;
+        }
+
+        if (!IsAvailable)
+        {
+            error = "The Akutan MeshCollider terrain changed while its heightfield was being prepared.";
+            return false;
+        }
+
+        _resolvedRaster = build.Raster;
+        Log(
+            "Tacview Akutan MeshCollider terrain resolved: bindings=" +
+            _runtimeMeshes.Count.ToString(CultureInfo.InvariantCulture) +
+            ", triangles=" + build.Grid.Triangles.Count.ToString(CultureInfo.InvariantCulture) +
+            ", index=" + build.Grid.IndexColumns.ToString(CultureInfo.InvariantCulture) + "x" +
+            build.Grid.IndexRows.ToString(CultureInfo.InvariantCulture) +
+            ", references=" + build.Grid.TriangleReferenceCount.ToString(CultureInfo.InvariantCulture) +
+            ", resolvedRaster=" + build.Raster.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+            build.Raster.Height.ToString(CultureInfo.InvariantCulture) +
+            ", mainThreadSnapshotMs=" + _snapshotMilliseconds.ToString(CultureInfo.InvariantCulture) +
+            ", workerMs=" + build.WorkerMilliseconds.ToString(CultureInfo.InvariantCulture) + ".");
+        return true;
+    }
+
+    /// <summary>
+    /// Requests cancellation of a running build and drops the snapshot. A
+    /// worker already inside a step finishes that step and its result is
+    /// discarded.
+    /// </summary>
+    internal void CancelRasterBuild()
+    {
+        _snapshot = null;
+        try
+        {
+            _buildCancellation?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        // Not disposed here: the worker may still observe the token. The
+        // source is unreachable after the session, so the GC collects both.
+        _buildTask = null;
+        _buildCancellation = null;
+    }
+
+    private void DisposeBuildCancellation()
+    {
+        CancellationTokenSource cancellation = _buildCancellation;
+        _buildCancellation = null;
+        cancellation?.Dispose();
+    }
+
+    private TacviewAkutanRaster RequireResolvedRaster()
+    {
+        return _resolvedRaster ?? throw new InvalidOperationException(
+            "The Akutan heightfield has not been resolved yet.");
     }
 
     public string SourceSignature { get; }
@@ -873,46 +1037,51 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
             }
 
             var triangles = new List<TacviewMeshTerrainTriangle>(expectedTriangleCount);
+            var geometryHash = new TacviewGeometryHash();
             for (int index = 0; index < selected.Count; index++)
             {
                 AppendSnapshotTriangles(
                     mapManager,
                     selected[index],
                     triangles,
-                    TacviewMeshTerrainGridBuilder.DefaultMaximumTriangleCount);
+                    TacviewMeshTerrainGridBuilder.DefaultMaximumTriangleCount,
+                    geometryHash);
             }
 
             long managedAfterSnapshot = GC.GetTotalMemory(false);
-            TacviewMeshTerrainGrid grid = TacviewMeshTerrainGridBuilder.BuildOwned(
+            // Only the cheap O(n) extent and dimension prediction runs here.
+            // The sort, spatial index and 508x508 topology resolution run on a
+            // worker thread later, while the mission is already recording; a
+            // resolution failure (ambiguity, enclosed holes) then leaves the
+            // provisional MapId commented out at finalization.
+            TacviewMeshTerrainLayout layout = TacviewMeshTerrainLayout.Predict(
                 triangles,
                 MaximumMeshExportDimension);
-            // MapId preparation is gated on the complete, reviewed 508x508
-            // Akutan topology. Boundary-connected no-hit components are ocean;
-            // ambiguity and enclosed holes fail before the source is cached.
-            TacviewAkutanRaster resolvedRaster =
-                TacviewAkutanRasterResolver.ResolveProduction(grid);
-            long managedAfterIndex = GC.GetTotalMemory(false);
+            if (layout.ExportWidth != TacviewAkutanRasterResolver.ProductionDimension ||
+                layout.ExportHeight != TacviewAkutanRasterResolver.ProductionDimension)
+            {
+                throw new InvalidOperationException(
+                    "The reviewed Akutan resolver requires an exact 508x508 export lattice.");
+            }
 
+            stopwatch.Stop();
             source = new VtolMeshTerrainSource(
                 mapManager,
-                grid,
-                resolvedRaster,
-                new ReadOnlyCollection<RuntimeMeshCollider>(selected));
-            stopwatch.Stop();
+                layout,
+                triangles,
+                new ReadOnlyCollection<RuntimeMeshCollider>(selected),
+                geometryHash.ToHex(),
+                stopwatch.ElapsedMilliseconds);
             Log(
-                "Tacview Akutan MeshCollider terrain prepared: bindings=" +
+                "Tacview Akutan MeshCollider terrain snapshot prepared: bindings=" +
                 selected.Count.ToString(CultureInfo.InvariantCulture) +
-                ", triangles=" + grid.Triangles.Count.ToString(CultureInfo.InvariantCulture) +
-                ", index=" + grid.IndexColumns.ToString(CultureInfo.InvariantCulture) + "x" +
-                grid.IndexRows.ToString(CultureInfo.InvariantCulture) +
-                ", references=" + grid.TriangleReferenceCount.ToString(CultureInfo.InvariantCulture) +
-                ", resolvedRaster=" + resolvedRaster.Width.ToString(CultureInfo.InvariantCulture) + "x" +
-                resolvedRaster.Height.ToString(CultureInfo.InvariantCulture) +
+                ", triangles=" + layout.TriangleCount.ToString(CultureInfo.InvariantCulture) +
+                ", lattice=" + layout.ExportWidth.ToString(CultureInfo.InvariantCulture) + "x" +
+                layout.ExportHeight.ToString(CultureInfo.InvariantCulture) +
                 ", mainThreadMs=" + stopwatch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture) +
-                ", managedApproxDelta(discovery/snapshot/index)=" +
+                ", managedApproxDelta(discovery/snapshot)=" +
                 (managedAfterDiscovery - managedBefore).ToString(CultureInfo.InvariantCulture) + "/" +
-                (managedAfterSnapshot - managedBefore).ToString(CultureInfo.InvariantCulture) + "/" +
-                (managedAfterIndex - managedBefore).ToString(CultureInfo.InvariantCulture) + ".");
+                (managedAfterSnapshot - managedBefore).ToString(CultureInfo.InvariantCulture) + ".");
             return true;
         }
         catch (Exception ex)
@@ -949,55 +1118,32 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
                 "The requested Akutan terrain sample lies outside the resolved raster.");
         }
 
+        TacviewAkutanRaster raster = RequireResolvedRaster();
         double columnPosition = ((globalX - _grid.MinX) / _grid.WidthMeters) *
-            (_resolvedRaster.Width - 1);
+            (raster.Width - 1);
         // RAW row zero is north/max-Z, hence the inverted Z normalization.
         double rowPosition = ((_grid.MaxZ - globalZ) / _grid.HeightMeters) *
-            (_resolvedRaster.Height - 1);
-        int left = Math.Max(0, Math.Min(_resolvedRaster.Width - 1, (int)Math.Floor(columnPosition)));
-        int top = Math.Max(0, Math.Min(_resolvedRaster.Height - 1, (int)Math.Floor(rowPosition)));
-        int right = Math.Min(_resolvedRaster.Width - 1, left + 1);
-        int bottom = Math.Min(_resolvedRaster.Height - 1, top + 1);
+            (raster.Height - 1);
+        int left = Math.Max(0, Math.Min(raster.Width - 1, (int)Math.Floor(columnPosition)));
+        int top = Math.Max(0, Math.Min(raster.Height - 1, (int)Math.Floor(rowPosition)));
+        int right = Math.Min(raster.Width - 1, left + 1);
+        int bottom = Math.Min(raster.Height - 1, top + 1);
         double xFraction = columnPosition - left;
         double rowFraction = rowPosition - top;
         double topAltitude = Lerp(
-            _resolvedRaster.GetAltitude(top, left),
-            _resolvedRaster.GetAltitude(top, right),
+            raster.GetAltitude(top, left),
+            raster.GetAltitude(top, right),
             xFraction);
         double bottomAltitude = Lerp(
-            _resolvedRaster.GetAltitude(bottom, left),
-            _resolvedRaster.GetAltitude(bottom, right),
+            raster.GetAltitude(bottom, left),
+            raster.GetAltitude(bottom, right),
             xFraction);
         return (float)Lerp(topAltitude, bottomAltitude, rowFraction);
     }
 
     internal float SampleResolvedRasterAltitude(int row, int column)
     {
-        return (float)_resolvedRaster.GetAltitude(row, column);
-    }
-
-    internal double[] SampleResolvedFingerprint(int samplesPerAxis)
-    {
-        if (samplesPerAxis < 2)
-        {
-            throw new ArgumentOutOfRangeException(nameof(samplesPerAxis));
-        }
-
-        var samples = new double[checked(samplesPerAxis * samplesPerAxis)];
-        int sampleIndex = 0;
-        for (int row = 0; row < samplesPerAxis; row++)
-        {
-            double globalZ = _grid.MaxZ -
-                (_grid.HeightMeters * row / (samplesPerAxis - 1.0));
-            for (int column = 0; column < samplesPerAxis; column++)
-            {
-                double globalX = _grid.MinX +
-                    (_grid.WidthMeters * column / (samplesPerAxis - 1.0));
-                samples[sampleIndex++] = SampleAltitude(globalX, globalZ);
-            }
-        }
-
-        return samples;
+        return (float)RequireResolvedRaster().GetAltitude(row, column);
     }
 
     private static double Lerp(double minimum, double maximum, double normalized)
@@ -1279,7 +1425,8 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
         VTMapManager mapManager,
         RuntimeMeshCollider runtimeMesh,
         ICollection<TacviewMeshTerrainTriangle> destination,
-        int maximumTriangleCount)
+        int maximumTriangleCount,
+        TacviewGeometryHash geometryHash)
     {
         Mesh mesh = runtimeMesh.Mesh;
         if (mesh == null || !mesh.isReadable)
@@ -1300,11 +1447,25 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
             throw new InvalidOperationException("A selected MeshCollider terrain mesh changed its triangle metadata during snapshotting.");
         }
 
+        // The local vertex/index data identifies the actual terrain geometry
+        // independently of the floating origin; it feeds the MapId so a game
+        // update that moves vertices cannot reuse an outdated terrain cache.
+        geometryHash.Add(localVertices.Length);
+        geometryHash.Add(indexes.Length);
+        for (int index = 0; index < indexes.Length; index++)
+        {
+            geometryHash.Add(indexes[index]);
+        }
+
         var transformed = new TacviewMeshTerrainPoint[localVertices.Length];
         Transform transform = runtimeMesh.Collider.transform;
         for (int vertexIndex = 0; vertexIndex < localVertices.Length; vertexIndex++)
         {
-            Vector3 worldPoint = transform.TransformPoint(localVertices[vertexIndex]);
+            Vector3 localPoint = localVertices[vertexIndex];
+            geometryHash.Add(localPoint.x);
+            geometryHash.Add(localPoint.y);
+            geometryHash.Add(localPoint.z);
+            Vector3 worldPoint = transform.TransformPoint(localPoint);
             Vector3D globalPoint = VTMapManager.WorldToGlobalPoint(worldPoint);
             Vector3D gpsPoint = mapManager.WorldPositionToGPSCoords(worldPoint);
             transformed[vertexIndex] = new TacviewMeshTerrainPoint(
@@ -1394,18 +1555,18 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
 
     private readonly struct MeshGridExtent
     {
-        public MeshGridExtent(TacviewMeshTerrainGrid grid)
+        public MeshGridExtent(TacviewMeshTerrainLayout layout)
         {
-            SourceWidth = grid.SourceWidth;
-            SourceHeight = grid.SourceHeight;
-            ExportWidth = grid.ExportWidth;
-            ExportHeight = grid.ExportHeight;
-            MinX = grid.MinX;
-            MinZ = grid.MinZ;
-            MaxX = grid.MaxX;
-            MaxZ = grid.MaxZ;
-            WidthMeters = grid.WidthMeters;
-            HeightMeters = grid.HeightMeters;
+            SourceWidth = layout.SourceWidth;
+            SourceHeight = layout.SourceHeight;
+            ExportWidth = layout.ExportWidth;
+            ExportHeight = layout.ExportHeight;
+            MinX = layout.QuantizedMinX;
+            MinZ = layout.QuantizedMinZ;
+            MaxX = layout.QuantizedMaxX;
+            MaxZ = layout.QuantizedMaxZ;
+            WidthMeters = MaxX - MinX;
+            HeightMeters = MaxZ - MinZ;
         }
 
         public int SourceWidth { get; }
@@ -1815,13 +1976,25 @@ internal static class VtolTerrainSourceSignatures
         return signature.ToString();
     }
 
+    /// <summary>
+    /// Identity of the verified Akutan mesh family, computed from the main
+    /// thread snapshot before the heightfield is built. v2 hashes the
+    /// whole-metre extent (spawn independent) and drops the spatial-index
+    /// figures, which are derived deterministically from the triangles.
+    /// </summary>
     public static string BuildMesh(
-        TacviewMeshTerrainGrid grid,
+        TacviewMeshTerrainLayout layout,
+        string geometryHash,
         IReadOnlyList<VtolMeshTerrainSource.RuntimeMeshCollider> runtimeMeshes)
     {
-        if (grid == null)
+        if (string.IsNullOrWhiteSpace(geometryHash))
         {
-            throw new ArgumentNullException(nameof(grid));
+            throw new ArgumentException("A mesh geometry hash is required.", nameof(geometryHash));
+        }
+
+        if (layout == null)
+        {
+            throw new ArgumentNullException(nameof(layout));
         }
 
         if (runtimeMeshes == null || runtimeMeshes.Count == 0)
@@ -1830,19 +2003,17 @@ internal static class VtolTerrainSourceSignatures
         }
 
         var signature = new StringBuilder(2048);
-        signature.Append("mesh-terrain-v1");
-        AppendPart(signature, grid.MinX.ToString("R", CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.MinZ.ToString("R", CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.MaxX.ToString("R", CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.MaxZ.ToString("R", CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.SourceWidth.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.SourceHeight.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.ExportWidth.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.ExportHeight.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.Triangles.Count.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.IndexColumns.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.IndexRows.ToString(CultureInfo.InvariantCulture));
-        AppendPart(signature, grid.TriangleReferenceCount.ToString(CultureInfo.InvariantCulture));
+        signature.Append("mesh-terrain-v2");
+        AppendPart(signature, layout.QuantizedMinX.ToString("R", CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.QuantizedMinZ.ToString("R", CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.QuantizedMaxX.ToString("R", CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.QuantizedMaxZ.ToString("R", CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.SourceWidth.ToString(CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.SourceHeight.ToString(CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.ExportWidth.ToString(CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.ExportHeight.ToString(CultureInfo.InvariantCulture));
+        AppendPart(signature, layout.TriangleCount.ToString(CultureInfo.InvariantCulture));
+        AppendPart(signature, "geometry:" + geometryHash);
 
         for (int index = 0; index < runtimeMeshes.Count; index++)
         {

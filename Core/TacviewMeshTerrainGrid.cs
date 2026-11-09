@@ -715,7 +715,7 @@ public static class TacviewMeshTerrainGridBuilder
         }
     }
 
-    private static void CalculateRasterDimensions(
+    internal static void CalculateRasterDimensions(
         int triangleCount,
         double width,
         double height,

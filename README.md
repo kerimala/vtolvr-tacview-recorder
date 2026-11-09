@@ -110,15 +110,18 @@ ACMI writer/header is created; an unsupported map records normally without
 `MapId`.
 
 Generated/static exports are capped at 1025 x 1025 samples. The bounded mesh
-snapshot path is fixed at the independently reviewed 508 x 508 lattice and
-resolves every emitted sample before a `MapId` is prepared. Snapshotting,
-indexing, and topology resolution currently run synchronously on Unity's main
-thread; the resulting startup pause remains an open beta performance test. Export
-yields every four rows, and only Core file hashing/writes move to a worker
-thread. Leftover temporary
-terrain files from an interrupted install are removed after an hour, and an
-unwritable terrain folder skips the export. If terrain export fails, the ACMI
-recording continues.
+snapshot path is fixed at the independently reviewed 508 x 508 lattice. Only the
+triangle snapshot runs on Unity's main thread before the ACMI header is written;
+its `MapId` is derived from the verified mesh family and whole-metre extent, so
+recording starts without waiting for the heightfield. If that terrain is not
+already cached, the indexing and topology resolution run on a worker thread
+while the mission records, and every emitted sample must resolve before the
+terrain is installed; a failed or unfinished resolution leaves the provisional
+`MapId` commented out, as for any other unfinished terrain. Export yields every
+four rows, and Core file hashing/writes also run on a worker thread. Leftover
+temporary terrain files from an interrupted install are removed after an hour,
+and an unwritable terrain folder skips the export. If terrain export fails, the
+ACMI recording continues.
 
 Recorder-owned terrain files are installed only in the current user's folder:
 
