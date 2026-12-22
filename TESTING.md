@@ -16,6 +16,12 @@ This checks scene structure and raster math. A live flight is still needed
 to check runtime object availability, GPS alignment, startup latency and
 playback in Tacview. No game assets are bundled with the tests.
 
+Lifecycle tests simulate a normal application quit, including during terrain
+discovery and when finalization throws. They exercise the 20-probe fallback,
+unknown multiplayer state and retry limits after transient native errors.
+On the next live test, also quit normally from an active flight and check for
+one finalized ACMI. Forced process termination does not run Unity's quit event.
+
 ## 0.5.2-beta.1 native lifecycle
 
 The recorder uses native Unity/VTOL VR state plus the flight-scene manager's

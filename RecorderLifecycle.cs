@@ -47,6 +47,7 @@ internal sealed class RecorderLifecycle : IDisposable
         }
 
         SceneManager.activeSceneChanged += OnActiveSceneChanged;
+        Application.quitting += Dispose;
         _eventsSubscribed = true;
         Log("Recorder lifecycle is monitoring native VTOL mission state (VTOLAPI is not required).");
         _missionMonitorRoutine = MonitorMissionState();
@@ -64,6 +65,7 @@ internal sealed class RecorderLifecycle : IDisposable
         if (_eventsSubscribed)
         {
             SceneManager.activeSceneChanged -= OnActiveSceneChanged;
+            Application.quitting -= Dispose;
             _eventsSubscribed = false;
         }
 
@@ -82,7 +84,7 @@ internal sealed class RecorderLifecycle : IDisposable
             }
         }
 
-        EndMission("mod unloaded");
+        EndMission("recorder shutdown");
         ClearExitBoundary();
     }
 
@@ -108,7 +110,8 @@ internal sealed class RecorderLifecycle : IDisposable
                     LogError($"Recorder cleanup after a mission-state failure failed: {stopError.Message}");
                 }
 
-                ResetPendingMission();
+                // A failed poll is not a new mission. Keep retry deadlines and
+                // writer lockout until we can compare the next valid identity.
                 if (Time.realtimeSinceStartupAsDouble >= _nextLifecycleWarningTime)
                 {
                     _nextLifecycleWarningTime = Time.realtimeSinceStartupAsDouble + LifecycleWarningIntervalSeconds;
@@ -124,6 +127,14 @@ internal sealed class RecorderLifecycle : IDisposable
 
     private void CheckMissionState()
     {
+        // Observe writer failure before touching native state. A transient
+        // readiness or multiplayer check failure must not reopen this file.
+        if (_activeSession != null && !_activeSession.IsActive)
+        {
+            _sessionStartAttempts = SessionStartMaxAttempts;
+            StopSession("recording faulted");
+        }
+
         AttachFlightSceneManager(FlightSceneManager.instance);
         string scene = SceneManager.GetActiveScene().name;
         if (!IsMissionScene(scene))
@@ -188,13 +199,6 @@ internal sealed class RecorderLifecycle : IDisposable
 
         if (_activeSession != null)
         {
-            // A writer fault retains its recoverable .tmp. Wait for a new
-            // mission rather than repeatedly opening files on a failed drive.
-            if (!_activeSession.IsActive)
-            {
-                StopSession("recording faulted");
-                _sessionStartAttempts = SessionStartMaxAttempts;
-            }
             return;
         }
 
@@ -218,28 +222,47 @@ internal sealed class RecorderLifecycle : IDisposable
             return;
         }
 
-        if (!VtolTerrainExporter.IsTerrainSourceAvailable(mapManager, out string terrainSourceError))
+        if (_terrainDiscoveryAttempts < TerrainDiscoveryMaxAttempts &&
+            !ProbeTerrain(mapManager, out string terrainSourceError))
         {
             if (++_terrainDiscoveryAttempts < TerrainDiscoveryMaxAttempts)
             {
                 return;
             }
-            if (_terrainDiscoveryAttempts == TerrainDiscoveryMaxAttempts)
-            {
-                LogWarn($"Tacview terrain source discovery did not complete after " +
-                    $"{TerrainDiscoveryMaxAttempts * MissionStatePollSeconds:0.#}s: {terrainSourceError}. " +
-                    "Recording will start without a MapId if the source remains unsupported.");
-            }
+            LogWarn($"Tacview terrain source discovery did not complete after " +
+                $"{TerrainDiscoveryMaxAttempts * MissionStatePollSeconds:0.#}s: {terrainSourceError}. " +
+                "Recording will start without a MapId if the source remains unsupported.");
         }
 
         _sessionStartAttempts++;
-        if (!StartSession(scene, mapManager, scenario))
+        if (StartSession(scene, mapManager, scenario))
+        {
+            _sessionStartAttempts = 0;
+            _nextSessionStartTime = 0;
+            _terrainDiscoveryAttempts = 0;
+        }
+        else
         {
             _nextSessionStartTime = Time.realtimeSinceStartupAsDouble + SessionStartRetrySeconds;
             LogWarn(_sessionStartAttempts < SessionStartMaxAttempts
                 ? $"Recorder session start failed; retrying in {SessionStartRetrySeconds:0.#}s " +
                     $"(attempt {_sessionStartAttempts}/{SessionStartMaxAttempts})."
                 : $"Recorder session start failed after {SessionStartMaxAttempts} attempts. Waiting for a new mission.");
+        }
+    }
+
+    private static bool ProbeTerrain(VTMapManager mapManager, out string error)
+    {
+        // Only terrain is optional. All single-player and mission checks run
+        // outside this catch and must succeed on the same poll as startup.
+        try
+        {
+            return VtolTerrainExporter.IsTerrainSourceAvailable(mapManager, out error);
+        }
+        catch (Exception ex)
+        {
+            error = ex.GetType().Name + ": " + ex.Message;
+            return false;
         }
     }
 

@@ -5,6 +5,14 @@ using System.Collections;
 // They do not load Unity, proprietary assemblies, VTOLAPI, or write ACMI files.
 namespace UnityEngine
 {
+    public static class Application
+    {
+        public static event Action quitting;
+        public static int SubscriberCount => quitting?.GetInvocationList().Length ?? 0;
+        public static void Quit() => quitting?.Invoke();
+        public static void Reset() => quitting = null;
+    }
+
     public sealed class Transform
     {
         public string name;

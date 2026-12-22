@@ -13,6 +13,7 @@ public sealed class RecorderLifecycleTests : IDisposable
 
     public RecorderLifecycleTests()
     {
+        Application.Reset();
         SceneManager.Reset();
         Time.realtimeSinceStartupAsDouble = 0;
         FlightSceneManager.instance = new FlightSceneManager();
@@ -98,6 +99,7 @@ public sealed class RecorderLifecycleTests : IDisposable
         _host.Tick(80);
         Assert.Single(RecorderSession.Instances);
         Assert.Equal(1, _host.CoroutineCount);
+        Assert.Equal(1, Application.SubscriberCount);
         Assert.Equal(1, SceneManager.SubscriberCount);
         Assert.Equal(1, FlightSceneManager.instance.SubscriberCount);
     }
@@ -263,22 +265,63 @@ public sealed class RecorderLifecycleTests : IDisposable
         Assert.Single(RecorderSession.Instances);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TransientNativeOrTerrainExceptionDoesNotKillMonitor(bool nativeFailure)
+    [Fact]
+    public void NativeExceptionBlocksRecordingUntilSinglePlayerIsConfirmed()
     {
-        VTOLMPUtils.ThrowOnCheck = nativeFailure;
-        VtolTerrainExporter.ThrowOnProbe = !nativeFailure;
+        VTOLMPUtils.ThrowOnCheck = true;
         StartReadyMission();
         _host.Tick(20);
         Assert.Equal(1, _host.CoroutineCount);
         Assert.Empty(RecorderSession.Instances);
+        Assert.Equal(0, VtolTerrainExporter.ProbeCalls);
         Assert.Single(Logger.Messages, line => line.Contains("Monitoring will retry"));
         VTOLMPUtils.ThrowOnCheck = false;
+        _host.Tick();
+        Assert.True(Assert.Single(RecorderSession.Instances).IsActive);
+    }
+
+    [Fact]
+    public void TerrainExceptionCanRecoverWithinDiscoveryBudget()
+    {
+        VtolTerrainExporter.ThrowOnProbe = true;
+        StartReadyMission();
+        _host.Tick(10);
+        Assert.Empty(RecorderSession.Instances);
         VtolTerrainExporter.ThrowOnProbe = false;
         _host.Tick();
         Assert.True(Assert.Single(RecorderSession.Instances).IsActive);
+        Assert.DoesNotContain(Logger.Messages, line => line.Contains("without a MapId"));
+    }
+
+    [Fact]
+    public void PersistentTerrainExceptionsFallBackAfterTwentyProbes()
+    {
+        VtolTerrainExporter.ThrowOnProbe = true;
+        StartReadyMission();
+        _host.Tick(18);
+        Assert.Empty(RecorderSession.Instances);
+        _host.Tick();
+        Assert.True(Assert.Single(RecorderSession.Instances).IsActive);
+        _host.Tick(200);
+        Assert.Single(RecorderSession.Instances);
+        Assert.Equal(20, VtolTerrainExporter.ProbeCalls);
+        Assert.Single(Logger.Messages, line => line.Contains("synthetic terrain probe failure")
+            && line.Contains("without a MapId"));
+    }
+
+    [Fact]
+    public void TerrainFailureCannotPermitRecordingWhenScopeBecomesUnknown()
+    {
+        VtolTerrainExporter.ThrowOnProbe = true;
+        StartReadyMission();
+        _host.Tick(18);
+        VTOLMPUtils.ThrowOnCheck = true;
+        _host.Tick(20);
+        VTOLMPUtils.ThrowOnCheck = false;
+        VTOLMPUtils.Multiplayer = true;
+        _host.Tick(20);
+        Assert.Empty(RecorderSession.Instances);
+        Assert.Equal(19, VtolTerrainExporter.ProbeCalls);
     }
 
     [Fact]
@@ -318,6 +361,10 @@ public sealed class RecorderLifecycleTests : IDisposable
         RecorderSession.StartFailuresRemaining = 3;
         StartReadyMission();
         _host.Tick(200);
+        VTOLMPUtils.ThrowOnCheck = true;
+        _host.Tick();
+        VTOLMPUtils.ThrowOnCheck = false;
+        _host.Tick(60);
         Assert.Equal(3, RecorderSession.Instances.Count);
         Assert.All(RecorderSession.Instances, session => Assert.Equal(1, session.DisposeCalls));
         Assert.Contains(Logger.Messages, line => line.Contains("failed after 3 attempts"));
@@ -325,6 +372,43 @@ public sealed class RecorderLifecycleTests : IDisposable
         _host.Tick();
         Assert.Equal(4, RecorderSession.Instances.Count);
         Assert.True(RecorderSession.Instances[3].IsActive);
+    }
+
+    [Fact]
+    public void NativeFailurePreservesDelayAfterUnsuccessfulStart()
+    {
+        RecorderSession.StartFailuresRemaining = 1;
+        StartReadyMission();
+        VTOLMPUtils.ThrowOnCheck = true;
+        _host.Tick();
+        VTOLMPUtils.ThrowOnCheck = false;
+        _host.Tick(18);
+        Assert.Single(RecorderSession.Instances);
+        _host.Tick();
+        Assert.True(RecorderSession.Instances[1].IsActive);
+    }
+
+    [Theory]
+    [InlineData("beforePoll")]
+    [InlineData("afterPoll")]
+    [InlineData("notReady")]
+    public void WriterFaultRemainsBlockedAcrossTransientNativeErrors(string failure)
+    {
+        StartReadyMission();
+        RecorderSession failed = Assert.Single(RecorderSession.Instances);
+        failed.Fault();
+        if (failure == "afterPoll") _host.Tick();
+        VTOLMPUtils.ThrowOnCheck = failure != "notReady";
+        VTMapManager.fetch.scenarioReady = failure != "notReady";
+        _host.Tick();
+        VTOLMPUtils.ThrowOnCheck = false;
+        VTMapManager.fetch.scenarioReady = true;
+        _host.Tick(60);
+        Assert.Single(RecorderSession.Instances);
+        Assert.Equal(1, failed.DisposeCalls);
+        VTScenario.current = new VTScenario();
+        _host.Tick();
+        Assert.True(RecorderSession.Instances[1].IsActive);
     }
 
     [Fact]
@@ -354,12 +438,18 @@ public sealed class RecorderLifecycleTests : IDisposable
         Assert.False(RecorderSession.Instances[0].IsActive);
     }
 
-    [Fact]
-    public void DisposeFinalizesOnceAndDetachesEveryHandlerAndCoroutine()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShutdownFinalizesOnceAndDetachesEveryHandlerAndCoroutine(bool quit)
     {
         StartReadyMission();
         RecorderSession session = Assert.Single(RecorderSession.Instances);
-        _lifecycle.Dispose();
+        if (quit) Application.Quit();
+        else _lifecycle.Dispose();
+        Assert.Equal(1, session.SuccessfulStops);
+        Assert.Equal(0, Application.SubscriberCount);
+        Application.Quit();
         _lifecycle.Dispose();
         _lifecycle.StartListening();
         Assert.Equal(1, session.SuccessfulStops);
@@ -373,13 +463,16 @@ public sealed class RecorderLifecycleTests : IDisposable
         Assert.Single(RecorderSession.Instances);
     }
 
-    [Fact]
-    public void DisposeDuringTerrainWaitClearsCacheAndPreventsLateStart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShutdownDuringTerrainWaitClearsCacheAndPreventsLateStart(bool quit)
     {
         VtolTerrainExporter.Available = false;
         StartReadyMission();
         int clearCalls = VtolTerrainSourceFactory.ClearCalls;
-        _lifecycle.Dispose();
+        if (quit) Application.Quit();
+        else _lifecycle.Dispose();
         VtolTerrainExporter.Available = true;
         _host.Tick(30);
         Assert.Empty(RecorderSession.Instances);
@@ -390,6 +483,7 @@ public sealed class RecorderLifecycleTests : IDisposable
     [InlineData("native")]
     [InlineData("unity")]
     [InlineData("unload")]
+    [InlineData("quit")]
     public void FinalizationExceptionDoesNotEscapeGameCallbacks(string boundary)
     {
         StartReadyMission();
@@ -402,6 +496,7 @@ public sealed class RecorderLifecycleTests : IDisposable
             case "native": FlightSceneManager.instance.Exit(); break;
             case "unity": SceneManager.ChangeScene("ReadyRoom"); break;
             case "unload": _lifecycle.Dispose(); break;
+            case "quit": Application.Quit(); break;
         }
         Assert.Equal(1, session.DisposeCalls);
         Assert.False(session.IsActive);

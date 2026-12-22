@@ -7,6 +7,13 @@ version has been published.
 
 ### Fixed
 
+- A normal Unity quit now closes an active recording even if no mission
+  exit or mod unload event arrives first. Forced termination can still leave
+  a recoverable `.acmi.tmp` file.
+- Repeated terrain probe exceptions now use the same 20-attempt limit as
+  unavailable terrain. Recording still requires confirmed single-player state.
+- A transient mission-state error no longer resets the delay or attempt limit
+  after a failed start, or opens new files after a writer fault.
 - Removed a periodic frame hitch in busy missions: the 5-second weapon and gun
   re-scan now only attaches new launchers and is spread over about a second of
   ticks instead of rebuilding every unit's subscriptions in one frame.
