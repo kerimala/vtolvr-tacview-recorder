@@ -36,6 +36,11 @@ internal sealed class RecorderSession : IDisposable
     private VtolTerrainExporter _terrainExporter;
     private string _terrainMapId;
     private double _sessionStartRealtime;
+    private double _currentTickTime;
+    private const double AkutanDiagnosticDelaySeconds = 60.0;
+    private double? _akutanDiagnosticDueTime;
+    // Cached once so the 40 Hz sampling loop does not allocate a closure per tick.
+    private readonly Action<TrackedEntity, string> _logSkippedEntityAtCurrentTick;
     private bool _isActive;
 
     public RecorderSession(
@@ -52,6 +57,8 @@ internal sealed class RecorderSession : IDisposable
         _mapManager = mapManager ?? throw new ArgumentNullException(nameof(mapManager));
         _scenario = scenarioToken as VTScenario ??
             throw new ArgumentException("The scenario token must be the active VTScenario.", nameof(scenarioToken));
+        _logSkippedEntityAtCurrentTick = (entity, reason) =>
+            LogSkippedEntity(_currentTickTime, entity, reason);
     }
 
     public bool IsActive => _isActive;
@@ -142,6 +149,14 @@ internal sealed class RecorderSession : IDisposable
             }
 
             _sessionStartRealtime = Time.realtimeSinceStartupAsDouble;
+            if (_terrainExporter == null && VtolTerrainDiagnostics.IsAkutan(_mapManager))
+            {
+                // Record what Akutan terrain is actually loaded now, and again
+                // later in case its colliders appear only after start-up.
+                VtolTerrainDiagnostics.LogAkutanTerrainOnce(_mapManager, "recording start");
+                _akutanDiagnosticDueTime = _sessionStartRealtime + AkutanDiagnosticDelaySeconds;
+            }
+
             _entityAdapter.Refresh(_sessionStartRealtime);
             _missionContextAdapter.RegisterStaticContext();
             TacviewRecordingMetadata recordingMetadata =
@@ -223,6 +238,12 @@ internal sealed class RecorderSession : IDisposable
         while (_isActive)
         {
             double now = Time.realtimeSinceStartupAsDouble;
+            if (_akutanDiagnosticDueTime.HasValue && now >= _akutanDiagnosticDueTime.Value)
+            {
+                _akutanDiagnosticDueTime = null;
+                VtolTerrainDiagnostics.LogAkutanTerrainOnce(_mapManager, "60 s into recording");
+            }
+
             _samplingTargets.Clear();
             _activeActors.Clear();
             _transformUpdates.Clear();
@@ -287,11 +308,12 @@ internal sealed class RecorderSession : IDisposable
             _missionContextAdapter.AppendSamplingTargetsTo(_samplingTargets);
             ForgetRemovedEntities();
 
+            _currentTickTime = now;
             _frameCollector.Collect(
                 now,
                 _samplingTargets,
                 _transformUpdates,
-                (entity, reason) => LogSkippedEntity(now, entity, reason));
+                _logSkippedEntityAtCurrentTick);
 
             for (int index = 0; index < _transformUpdates.Count; index++)
             {

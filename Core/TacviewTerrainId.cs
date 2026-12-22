@@ -8,6 +8,23 @@ namespace VTOLVRTacviewSPRecorder.Core;
 public static class TacviewTerrainId
 {
     public const string ManagedPrefix = "VTOLVR.";
+
+    /// <summary>
+    /// Version of the fingerprint's canonical input layout. Bump when the set
+    /// or meaning of hashed inputs changes. 2: source file modification times
+    /// are no longer hashed, and corners use the origin-independent projection.
+    /// </summary>
+    public const int FingerprintSchemaVersion = 2;
+
+    /// <summary>
+    /// Version of the exported RAW semantics (sampling lattice, quantization,
+    /// ocean policy, XML layout). Bump whenever the bytes produced for the same
+    /// terrain would change: TacviewTerrainCache.IsCurrent only checks a RAW
+    /// against its own checksum, so without a new MapId an outdated cache from
+    /// an earlier recorder version would be accepted as current.
+    /// </summary>
+    public const int ExportFormatVersion = 1;
+
     private const int MaxMapSegmentLength = 48;
     private const int FingerprintLength = 16;
 
@@ -136,7 +153,14 @@ public static class TacviewTerrainId
 
         input.Validate();
         var canonical = new StringBuilder(4096);
-        AppendCanonical(canonical, "schema", "1");
+        AppendCanonical(
+            canonical,
+            "schema",
+            FingerprintSchemaVersion.ToString(CultureInfo.InvariantCulture));
+        AppendCanonical(
+            canonical,
+            "export-format",
+            ExportFormatVersion.ToString(CultureInfo.InvariantCulture));
         AppendCanonical(canonical, "map", input.MapIdentity?.Trim() ?? string.Empty);
         AppendCanonical(canonical, "source", input.SourceSignature?.Trim() ?? string.Empty);
         AppendCanonical(canonical, "world-size", Format(input.WorldSizeMeters));
@@ -144,14 +168,25 @@ public static class TacviewTerrainId
         AppendCanonical(canonical, "source-height", input.SourceHeight.ToString(CultureInfo.InvariantCulture));
         AppendCanonical(canonical, "export-width", input.ExportWidth.ToString(CultureInfo.InvariantCulture));
         AppendCanonical(canonical, "export-height", input.ExportHeight.ToString(CultureInfo.InvariantCulture));
-        AppendCanonical(canonical, "min-height", Format(input.MinimumHeightMeters));
-        AppendCanonical(canonical, "max-height", Format(input.MaximumHeightMeters));
+        if (input.HeightsIdentifiedBySourceSignature)
+        {
+            AppendCanonical(canonical, "height-identity", "source-signature");
+        }
+        else
+        {
+            AppendCanonical(canonical, "min-height", Format(input.MinimumHeightMeters));
+            AppendCanonical(canonical, "max-height", Format(input.MaximumHeightMeters));
+        }
+
         AppendPoint(canonical, "bottom-left", input.BottomLeft);
         AppendPoint(canonical, "bottom-right", input.BottomRight);
         AppendPoint(canonical, "top-right", input.TopRight);
         AppendPoint(canonical, "top-left", input.TopLeft);
 
-        for (int index = 0; index < input.SparseHeightSamples.Length; index++)
+        int sampleCount = input.HeightsIdentifiedBySourceSignature
+            ? 0
+            : input.SparseHeightSamples.Length;
+        for (int index = 0; index < sampleCount; index++)
         {
             AppendCanonical(
                 canonical,
@@ -235,6 +270,15 @@ public sealed class TacviewTerrainFingerprintInput
 
     public double[] SparseHeightSamples { get; set; } = Array.Empty<double>();
 
+    /// <summary>
+    /// True when <see cref="SourceSignature"/> already identifies the exact
+    /// terrain geometry (the verified Akutan mesh family: names, vertex and
+    /// triangle counts, local bounds, relative transforms). Heights are then
+    /// a deterministic function of that geometry and are not hashed, so the
+    /// MapId can be prepared before the heightfield has been resolved.
+    /// </summary>
+    public bool HeightsIdentifiedBySourceSignature { get; set; }
+
     internal void Validate()
     {
         if (!TacviewTerrainDefinition.IsFinite(WorldSizeMeters) || WorldSizeMeters <= 0.0)
@@ -245,6 +289,22 @@ public sealed class TacviewTerrainFingerprintInput
         if (SourceWidth < 2 || SourceHeight < 2 || ExportWidth < 2 || ExportHeight < 2)
         {
             throw new ArgumentOutOfRangeException(nameof(SourceWidth), "Terrain dimensions must be at least 2x2.");
+        }
+
+        if (HeightsIdentifiedBySourceSignature)
+        {
+            if (string.IsNullOrWhiteSpace(SourceSignature))
+            {
+                throw new ArgumentException(
+                    "A geometry source signature is required when heights are not hashed.",
+                    nameof(SourceSignature));
+            }
+
+            ValidatePoint(BottomLeft, nameof(BottomLeft));
+            ValidatePoint(BottomRight, nameof(BottomRight));
+            ValidatePoint(TopRight, nameof(TopRight));
+            ValidatePoint(TopLeft, nameof(TopLeft));
+            return;
         }
 
         if (!TacviewTerrainDefinition.IsFinite(MinimumHeightMeters) ||

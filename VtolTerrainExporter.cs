@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -12,6 +13,12 @@ internal sealed class VtolTerrainExporter : IDisposable
     private const int FingerprintSamplesPerAxis = 65;
     internal const int MaximumExportDimension = 1025;
     private const int RowsPerFrame = 4;
+
+    // Akutan terrain IDs whose background resolution failed (fail-closed
+    // topology) in this game session. The geometry is identical next mission,
+    // so the multi-second worker build is not repeated. Unity thread only.
+    private static readonly HashSet<string> FailedMeshTerrainIds =
+        new HashSet<string>(StringComparer.Ordinal);
 
     private readonly MonoBehaviour _coroutineHost;
     private readonly IVtolTerrainSource _source;
@@ -168,27 +175,39 @@ internal sealed class VtolTerrainExporter : IDisposable
                 mapManager,
                 source.MinGlobalX,
                 source.MaxGlobalZ);
-            double[] sparseSamples = SampleFingerprint(source);
-            GetHeightRange(sparseSamples, out double minimumHeight, out double maximumHeight);
+            var fingerprintInput = new TacviewTerrainFingerprintInput
+            {
+                MapIdentity = mapIdentity,
+                SourceSignature = source.SourceSignature,
+                WorldSizeMeters = worldSizeMeters,
+                SourceWidth = source.SourceWidth,
+                SourceHeight = source.SourceHeight,
+                ExportWidth = source.ExportWidth,
+                ExportHeight = source.ExportHeight,
+                BottomLeft = bottomLeft,
+                BottomRight = bottomRight,
+                TopRight = topRight,
+                TopLeft = topLeft
+            };
 
-            string fingerprint = TacviewTerrainId.ComputeFingerprint(
-                new TacviewTerrainFingerprintInput
-                {
-                    MapIdentity = mapIdentity,
-                    SourceSignature = source.SourceSignature,
-                    WorldSizeMeters = worldSizeMeters,
-                    SourceWidth = source.SourceWidth,
-                    SourceHeight = source.SourceHeight,
-                    ExportWidth = source.ExportWidth,
-                    ExportHeight = source.ExportHeight,
-                    MinimumHeightMeters = minimumHeight,
-                    MaximumHeightMeters = maximumHeight,
-                    BottomLeft = bottomLeft,
-                    BottomRight = bottomRight,
-                    TopRight = topRight,
-                    TopLeft = topLeft,
-                    SparseHeightSamples = sparseSamples
-                });
+            if (source is VtolMeshTerrainSource)
+            {
+                // The Akutan heightfield is resolved later on a worker thread.
+                // Its verified mesh signature identifies the geometry, so the
+                // MapId does not need the resolved heights and recording can
+                // start without waiting for (or freezing on) the build.
+                fingerprintInput.HeightsIdentifiedBySourceSignature = true;
+            }
+            else
+            {
+                double[] sparseSamples = SampleFingerprint(source);
+                GetHeightRange(sparseSamples, out double minimumHeight, out double maximumHeight);
+                fingerprintInput.MinimumHeightMeters = minimumHeight;
+                fingerprintInput.MaximumHeightMeters = maximumHeight;
+                fingerprintInput.SparseHeightSamples = sparseSamples;
+            }
+
+            string fingerprint = TacviewTerrainId.ComputeFingerprint(fingerprintInput);
 
             mapId = TacviewTerrainId.BuildVersioned(mapIdentity, fingerprint);
             var definition = new TacviewTerrainDefinition(
@@ -236,7 +255,6 @@ internal sealed class VtolTerrainExporter : IDisposable
     {
         return VtolTerrainSourceFactory.IsSourceAvailable(mapManager, out error);
     }
-
     public void Start()
     {
         if (_disposed)
@@ -270,6 +288,9 @@ internal sealed class VtolTerrainExporter : IDisposable
         {
             _coroutineHost.StopCoroutine(routine);
         }
+
+        // A mission that ends during the Akutan background build abandons it.
+        (_source as VtolMeshTerrainSource)?.CancelRasterBuild();
     }
 
     private IEnumerator ExportRoutine()
@@ -332,16 +353,25 @@ internal sealed class VtolTerrainExporter : IDisposable
         TacviewTerrainCacheProbe cacheProbe = cacheCheck.GetAwaiter().GetResult();
         if (cacheProbe.IsCurrent)
         {
-            if (_cache.IsCurrent(_definition))
-            {
-                _terrainReady = true;
-                Log($"Tacview terrain cache is current: {_definition.TerrainId}");
-                yield break;
-            }
+            // The worker just hashed the cache. It is re-verified once more on
+            // disk when the mission ends (VerifyTerrainReadyOnDisk) before the
+            // MapId is activated, so a second 2 MB hash on Unity's main thread
+            // here would only add a frame hitch.
+            _terrainReady = true;
+            // A current Akutan cache needs no heightfield at all: drop the
+            // ~128 MB triangle snapshot without ever building it.
+            (_source as VtolMeshTerrainSource)?.ReleaseSnapshot();
+            Log($"Tacview terrain cache is current: {_definition.TerrainId}");
+            yield break;
+        }
 
+        if (!cacheProbe.CanWrite)
+        {
+            (_source as VtolMeshTerrainSource)?.ReleaseSnapshot();
             LogWarn(
-                $"Tacview terrain cache changed after verification for '{_definition.TerrainId}'. " +
-                "The companion will attempt a safe rebuild.");
+                $"Tacview terrain folder is not writable for '{_definition.TerrainId}': {cacheProbe.Error}. " +
+                "Skipping terrain export; ACMI recording continues without a MapId.");
+            yield break;
         }
 
         if (!string.IsNullOrWhiteSpace(cacheProbe.Error))
@@ -351,12 +381,74 @@ internal sealed class VtolTerrainExporter : IDisposable
                 $"{cacheProbe.Error}. The companion will attempt a safe rebuild.");
         }
 
-        var heights = new short[checked(_definition.Width * _definition.Height)];
         VtolMeshTerrainSource meshTerrainSource = _source as VtolMeshTerrainSource;
+        if (meshTerrainSource != null && !meshTerrainSource.HasResolvedRaster)
+        {
+            if (FailedMeshTerrainIds.Contains(_definition.TerrainId))
+            {
+                meshTerrainSource.ReleaseSnapshot();
+                LogWarn(
+                    $"Tacview terrain '{_definition.TerrainId}' failed to resolve earlier in this game session; " +
+                    "not rebuilding it. ACMI recording continues without a MapId.");
+                yield break;
+            }
+
+            // Index and resolve the Akutan lattice on a worker thread while
+            // the mission records. Only adopting the result touches Unity.
+            Task build = meshTerrainSource.StartRasterBuild();
+            while (!build.IsCompleted)
+            {
+                if (_disposed)
+                {
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            if (_disposed)
+            {
+                yield break;
+            }
+
+            if (!meshTerrainSource.TryCompleteRasterBuild(
+                    out string buildError,
+                    out bool deterministicFailure))
+            {
+                // Remember only geometry/topology rejections; a scene change or
+                // resource failure must not block Akutan terrain until restart.
+                if (deterministicFailure)
+                {
+                    FailedMeshTerrainIds.Add(_definition.TerrainId);
+                }
+
+                LogWarn(
+                    $"Tacview Akutan terrain could not be resolved for '{_definition.TerrainId}': {buildError}. " +
+                    "ACMI recording continues and the MapId will not be activated.");
+                yield break;
+            }
+        }
+
+        var heights = new short[checked(_definition.Width * _definition.Height)];
         for (int row = 0; row < _definition.Height; row++)
         {
-            if (_disposed || !_source.IsAvailable)
+            if (_disposed)
             {
+                yield break;
+            }
+
+            // The Akutan raster is an immutable snapshot resolved before MapId
+            // preparation, so its 35-mesh live check only needs to run at the
+            // start and end of the export, not on every one of its 508 rows.
+            bool checkAvailability = meshTerrainSource == null ||
+                row == 0 ||
+                row == _definition.Height - 1;
+            if (checkAvailability && !_source.IsAvailable)
+            {
+                LogWarn(
+                    $"Tacview terrain source '{_source.Description}' became unavailable at row {row} of " +
+                    $"{_definition.Height}; terrain export for '{_definition.TerrainId}' stopped. " +
+                    "ACMI recording continues without a MapId.");
                 yield break;
             }
 
@@ -418,14 +510,10 @@ internal sealed class VtolTerrainExporter : IDisposable
                 "ACMI recording continues without changing Tacview's installation.");
             yield break;
         }
-        if (!_cache.IsCurrent(_definition))
-        {
-            LogWarn(
-                $"Tacview terrain export for '{_definition.TerrainId}' did not pass its final cache verification. " +
-                "ACMI recording continues and the MapId will not be activated.");
-            yield break;
-        }
 
+        // TryInstall verified the RAW against its checksum before publishing
+        // the XML, on the worker thread. The authoritative on-disk check runs
+        // once at mission end before the MapId is activated.
         _terrainReady = true;
 
         Log(
@@ -436,13 +524,6 @@ internal sealed class VtolTerrainExporter : IDisposable
 
     private static double[] SampleFingerprint(IVtolTerrainSource source)
     {
-        if (source is VtolMeshTerrainSource meshTerrainSource)
-        {
-            // Select exact points from the already resolved 508 lattice. This
-            // cannot reintroduce raw-mesh gaps or coordinate-rounding drift.
-            return meshTerrainSource.SampleResolvedFingerprint(FingerprintSamplesPerAxis);
-        }
-
         var samples = new double[FingerprintSamplesPerAxis * FingerprintSamplesPerAxis];
         int sampleIndex = 0;
         for (int row = 0; row < FingerprintSamplesPerAxis; row++)
@@ -493,7 +574,44 @@ internal sealed class VtolTerrainExporter : IDisposable
         Vector3 worldPoint = VTMapManager.GlobalToWorldPoint(
             new Vector3D(globalX, 0.0, globalZ));
         Vector3D gpsPoint = mapManager.WorldPositionToGPSCoords(worldPoint);
-        return new TacviewTerrainGeoPoint(gpsPoint.y, gpsPoint.x);
+        var gamePoint = new TacviewTerrainGeoPoint(gpsPoint.y, gpsPoint.x);
+
+        // The game's projection goes through a float world position whose
+        // rounding depends on the floating-origin offset. Corners feed both the
+        // terrain fingerprint and the XML, so use the origin-independent double
+        // replica whenever it agrees with the game (it always should unless a
+        // game update changed the projection).
+        try
+        {
+            double scenarioLatitude = 0.0;
+            double scenarioLongitude = 0.0;
+            if (mapManager.map != null)
+            {
+                mapManager.GetScenarioLocation(out float latitude, out float longitude);
+                scenarioLatitude = latitude;
+                scenarioLongitude = longitude;
+            }
+
+            TacviewTerrainGeoPoint exactPoint = VtolGeodeticProjection.FromGlobal(
+                globalX,
+                globalZ,
+                scenarioLatitude,
+                scenarioLongitude);
+            if (VtolGeodeticProjection.AgreesWith(exactPoint, gamePoint))
+            {
+                return exactPoint;
+            }
+
+            LogWarn(
+                "Tacview terrain corner projection differs from VTOL VR's GPS conversion; " +
+                "using the game's value. The terrain MapId may vary between sessions.");
+        }
+        catch (Exception ex)
+        {
+            LogWarn($"Origin-independent terrain corner projection failed; using the game's value: {ex.Message}");
+        }
+
+        return gamePoint;
     }
 
     private static string GetMapIdentity(VTMapManager mapManager, VTScenario scenario)

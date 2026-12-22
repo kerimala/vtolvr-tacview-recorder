@@ -181,6 +181,36 @@ public sealed class GunTracerRegistry
     public GunTracerSettings Settings => _settings;
 
     /// <summary>
+    /// Cheap pre-check for <see cref="TrySpawn"/>: false when an emission from
+    /// this emitter at this time would certainly be rejected by the active,
+    /// global, or per-emitter budget. Callers use it to skip building a spawn
+    /// request for rounds that will not be recorded. It records nothing.
+    /// </summary>
+    public bool CanSpawn(object emitterIdentity, double nowSeconds)
+    {
+        if (emitterIdentity == null)
+        {
+            return false;
+        }
+
+        ValidateFinite(nowSeconds, nameof(nowSeconds));
+        PruneEmissionTimes(_globalEmissionTimes, nowSeconds);
+        if (_entries.Count >= _settings.ActiveTracerCap ||
+            _globalEmissionTimes.Count >= _settings.MaximumTracersPerSecond)
+        {
+            return false;
+        }
+
+        if (!_emitterEmissionTimes.TryGetValue(emitterIdentity, out Queue<double> emitterTimes))
+        {
+            return true;
+        }
+
+        PruneEmissionTimes(emitterTimes, nowSeconds);
+        return emitterTimes.Count < _settings.MaximumTracersPerGunPerSecond;
+    }
+
+    /// <summary>
     /// Attempts to record one actual observed Bullet emission. A rejection is
     /// silent and non-destructive: it simply means that this physical shot was
     /// outside its per-emitter, global, or active budget. No fallback sample is

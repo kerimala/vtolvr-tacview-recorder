@@ -27,7 +27,10 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
         new Dictionary<object, MissileDescriptor>(ReferenceEqualityComparer.Instance);
     private readonly List<PendingRemoval> _pendingRemovals = new List<PendingRemoval>();
     private readonly List<TacviewEvent> _pendingEvents = new List<TacviewEvent>();
-    private readonly HashSet<Actor> _activeOwners = new HashSet<Actor>();
+    private readonly OwnerReconciliationQueue _ownerQueue = new OwnerReconciliationQueue();
+    private readonly HashSet<UnityEngine.Object> _foundComponents =
+        new HashSet<UnityEngine.Object>(ReferenceEqualityComparer.Instance);
+    private readonly List<Missile> _pendingMissilesToRemove = new List<Missile>();
     private readonly List<Actor> _ownersToRemove = new List<Actor>();
     private readonly List<object> _weaponsToRemove = new List<object>();
     private readonly List<object> _descriptorKeysToRemove = new List<object>();
@@ -75,10 +78,13 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
             ReconcileOwnerSubscriptions(nowSeconds, activeActors);
         }
 
+        ProcessOwnerReconciliationQueue();
+
         if (nowSeconds >= _nextFiredListResyncTime)
         {
             _nextFiredListResyncTime = nowSeconds + FiredListResyncIntervalSeconds;
             ResyncFiredWeapons();
+            RefreshMissileTargets();
         }
 
         ProcessWeaponLifecycle(nowSeconds);
@@ -145,6 +151,7 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
 
     public void UntrackOwner(Actor owner)
     {
+        _ownerQueue.Forget(owner);
         if (ReferenceEquals(owner, null) || !_owners.TryGetValue(owner, out OwnerSubscriptions subscriptions))
         {
             return;
@@ -231,7 +238,9 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
         _weapons.Clear();
         _pendingRemovals.Clear();
         _pendingEvents.Clear();
-        _activeOwners.Clear();
+        _ownerQueue.Clear();
+        _foundComponents.Clear();
+        _pendingMissilesToRemove.Clear();
         _ownersToRemove.Clear();
         _weaponsToRemove.Clear();
         _descriptorKeysToRemove.Clear();
@@ -246,29 +255,14 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
 
         _nextOwnerComponentResyncTime = nowSeconds + OwnerComponentResyncIntervalSeconds;
 
-        _activeOwners.Clear();
-        for (int index = 0; index < activeActors.Count; index++)
-        {
-            Actor actor = activeActors[index];
-            if (actor == null || !_activeOwners.Add(actor))
-            {
-                continue;
-            }
-
-            if (_owners.TryGetValue(actor, out OwnerSubscriptions existing))
-            {
-                existing.Dispose();
-                _owners.Remove(actor);
-                RemoveMissileDescriptorsForOwner(actor);
-            }
-
-            TrackOwner(actor);
-        }
+        // Snapshot the active owners now; their hierarchy re-scans are spread
+        // over the following ticks by ProcessOwnerReconciliationQueue.
+        _ownerQueue.BeginCycle(activeActors, null);
 
         _ownersToRemove.Clear();
         foreach (Actor owner in _owners.Keys)
         {
-            if (!_activeOwners.Contains(owner))
+            if (!_ownerQueue.IsInSnapshot(owner))
             {
                 _ownersToRemove.Add(owner);
             }
@@ -280,7 +274,91 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
         }
 
         _ownersToRemove.Clear();
-        _activeOwners.Clear();
+        PruneDestroyedMissileState();
+    }
+
+    private void ProcessOwnerReconciliationQueue()
+    {
+        _ownerQueue.BeginTick();
+        while (_ownerQueue.TryDequeue(out Actor owner))
+        {
+            if (!_owners.TryGetValue(owner, out OwnerSubscriptions existing))
+            {
+                // A previous attach failed or the owner appeared without an
+                // ActorTracked callback; attach it from scratch.
+                TrackOwner(owner);
+                continue;
+            }
+
+            try
+            {
+                ReconcileOwner(owner, existing);
+            }
+            catch (Exception ex)
+            {
+                WarnThrottled($"Weapon event re-scan skipped for '{SafeActorName(owner)}': {ex.Message}");
+            }
+        }
+    }
+
+    private void PruneDestroyedMissileState()
+    {
+        _descriptorKeysToRemove.Clear();
+        foreach (object key in _missileDescriptors.Keys)
+        {
+            if ((key as Missile) == null)
+            {
+                _descriptorKeysToRemove.Add(key);
+            }
+        }
+
+        for (int index = 0; index < _descriptorKeysToRemove.Count; index++)
+        {
+            _missileDescriptors.Remove(_descriptorKeysToRemove[index]);
+        }
+
+        _descriptorKeysToRemove.Clear();
+
+        _pendingMissilesToRemove.Clear();
+        foreach (Missile missile in _pendingMissileFireHandlers.Keys)
+        {
+            // A destroyed missile can never raise OnFired, and one that is
+            // already tracked (for example through the fired-list resync) no
+            // longer needs the one-shot handler.
+            if (missile == null || _weapons.ContainsKey(missile))
+            {
+                _pendingMissilesToRemove.Add(missile);
+            }
+        }
+
+        for (int index = 0; index < _pendingMissilesToRemove.Count; index++)
+        {
+            RemovePendingFireHandler(_pendingMissilesToRemove[index]);
+        }
+
+        _pendingMissilesToRemove.Clear();
+    }
+
+    private void RemovePendingFireHandler(Missile missile)
+    {
+        if (ReferenceEquals(missile, null) ||
+            !_pendingMissileFireHandlers.TryGetValue(missile, out UnityAction handler))
+        {
+            return;
+        }
+
+        _pendingMissileFireHandlers.Remove(missile);
+        if (missile != null)
+        {
+            try
+            {
+                missile.OnFired -= handler;
+            }
+            catch
+            {
+                // Unity teardown must not stop the remaining cleanup.
+            }
+        }
     }
 
     private void RemoveMissileDescriptorsForOwner(Actor owner)
@@ -308,123 +386,150 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
 
         try
         {
-
-        WeaponManager[] weaponManagers = owner.GetComponentsInChildren<WeaponManager>(true);
-        for (int index = 0; index < weaponManagers.Length; index++)
-        {
-            WeaponManager weaponManager = weaponManagers[index];
-            if (weaponManager == null)
-            {
-                continue;
-            }
-
-            Action<Missile> handler = missile => OnMissileAnnounced(missile, owner);
-            weaponManager.OnFiredMissile += handler;
-            subscriptions.Add(new DelegateSubscription(
-                () =>
-                {
-                    if (weaponManager != null)
-                    {
-                        weaponManager.OnFiredMissile -= handler;
-                    }
-                }));
-        }
-
-        var attachedMissileLaunchers = new HashSet<MissileLauncher>();
-        HPEquipMissileLauncher[] missileEquips =
-            owner.GetComponentsInChildren<HPEquipMissileLauncher>(true);
-        for (int index = 0; index < missileEquips.Length; index++)
-        {
-            HPEquipMissileLauncher equip = missileEquips[index];
-            MissileLauncher launcher = equip?.ml;
-            if (launcher == null || !attachedMissileLaunchers.Add(launcher))
-            {
-                continue;
-            }
-
-            EntityKind? forcedKind = IsBombEquip(equip) ? EntityKind.Bomb : (EntityKind?)null;
-            string label = VtolActorClassifier.FirstNonEmpty(equip.shortName, equip.fullName);
-            RememberLoadedMissiles(launcher, owner, forcedKind, label);
-            Action<Missile> loadHandler = missile =>
-                RememberMissileDescriptor(missile, owner, forcedKind, label);
-            launcher.OnLoadMissile += loadHandler;
-            subscriptions.Add(new DelegateSubscription(
-                () =>
-                {
-                    if (launcher != null)
-                    {
-                        launcher.OnLoadMissile -= loadHandler;
-                    }
-                }));
-            Action<int> handler = firedIndex =>
-                OnMissileLauncherFired(launcher, firedIndex, owner, forcedKind, label);
-            launcher.OnFiredMissileIdx += handler;
-            subscriptions.Add(new DelegateSubscription(
-                () =>
-                {
-                    if (launcher != null)
-                    {
-                        launcher.OnFiredMissileIdx -= handler;
-                    }
-                }));
-        }
-
-        MissileLauncher[] directMissileLaunchers =
-            owner.GetComponentsInChildren<MissileLauncher>(true);
-        for (int index = 0; index < directMissileLaunchers.Length; index++)
-        {
-            MissileLauncher launcher = directMissileLaunchers[index];
-            if (launcher == null || !attachedMissileLaunchers.Add(launcher))
-            {
-                continue;
-            }
-
-            string label = launcher.missilePrefab == null
-                ? null
-                : launcher.missilePrefab.name;
-            Action<int> handler = firedIndex =>
-                OnMissileLauncherFired(launcher, firedIndex, owner, null, label);
-            launcher.OnFiredMissileIdx += handler;
-            subscriptions.Add(new DelegateSubscription(
-                () =>
-                {
-                    if (launcher != null)
-                    {
-                        launcher.OnFiredMissileIdx -= handler;
-                    }
-                }));
-        }
-
-        RocketLauncher[] rocketLaunchers = owner.GetComponentsInChildren<RocketLauncher>(true);
-        for (int index = 0; index < rocketLaunchers.Length; index++)
-        {
-            RocketLauncher launcher = rocketLaunchers[index];
-            if (launcher == null)
-            {
-                continue;
-            }
-
-            Action<Rocket> handler = rocket => RegisterRocket(
-                rocket,
-                owner,
-                VtolActorClassifier.FirstNonEmpty(launcher.shortName, launcher.fullName));
-            launcher.OnFiredRocket += handler;
-            subscriptions.Add(new DelegateSubscription(
-                () =>
-                {
-                    if (launcher != null)
-                    {
-                        launcher.OnFiredRocket -= handler;
-                    }
-                }));
-        }
-
+            ReconcileOwner(owner, subscriptions);
             return subscriptions;
         }
         catch
         {
             subscriptions.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Subscribes components that are new since the previous scan and releases
+    /// components that disappeared. Existing subscriptions, and the missile
+    /// descriptors they produced, are left untouched.
+    /// </summary>
+    private void ReconcileOwner(Actor owner, OwnerSubscriptions subscriptions)
+    {
+        _foundComponents.Clear();
+        try
+        {
+            WeaponManager[] weaponManagers = owner.GetComponentsInChildren<WeaponManager>(true);
+            for (int index = 0; index < weaponManagers.Length; index++)
+            {
+                WeaponManager weaponManager = weaponManagers[index];
+                if (weaponManager == null ||
+                    !_foundComponents.Add(weaponManager) ||
+                    subscriptions.Contains(weaponManager))
+                {
+                    continue;
+                }
+
+                Action<Missile> handler = missile => OnMissileAnnounced(missile, owner);
+                weaponManager.OnFiredMissile += handler;
+                subscriptions.Add(weaponManager, new DelegateSubscription(
+                    () =>
+                    {
+                        if (weaponManager != null)
+                        {
+                            weaponManager.OnFiredMissile -= handler;
+                        }
+                    }));
+            }
+
+            // Hardpoint equips are scanned before bare launchers so that an
+            // equip's label and bomb classification win for its launcher.
+            HPEquipMissileLauncher[] missileEquips =
+                owner.GetComponentsInChildren<HPEquipMissileLauncher>(true);
+            for (int index = 0; index < missileEquips.Length; index++)
+            {
+                HPEquipMissileLauncher equip = missileEquips[index];
+                MissileLauncher launcher = equip == null ? null : equip.ml;
+                if (launcher == null || !_foundComponents.Add(launcher))
+                {
+                    continue;
+                }
+
+                EntityKind? forcedKind = IsBombEquip(equip) ? EntityKind.Bomb : (EntityKind?)null;
+                string label = VtolActorClassifier.FirstNonEmpty(equip.shortName, equip.fullName);
+                // Refresh descriptors on every scan, as the previous full
+                // rebuild did: a rearm can replace loaded missiles without an
+                // OnLoadMissile callback, and the descriptor carries the bomb
+                // classification for guided bombs and the hardpoint label.
+                RememberLoadedMissiles(launcher, owner, forcedKind, label);
+                if (subscriptions.Contains(launcher))
+                {
+                    continue;
+                }
+
+                Action<Missile> loadHandler = missile =>
+                    RememberMissileDescriptor(missile, owner, forcedKind, label);
+                Action<int> firedHandler = firedIndex =>
+                    OnMissileLauncherFired(launcher, firedIndex, owner, forcedKind, label);
+                launcher.OnLoadMissile += loadHandler;
+                launcher.OnFiredMissileIdx += firedHandler;
+                subscriptions.Add(launcher, new DelegateSubscription(
+                    () =>
+                    {
+                        if (launcher != null)
+                        {
+                            launcher.OnLoadMissile -= loadHandler;
+                            launcher.OnFiredMissileIdx -= firedHandler;
+                        }
+                    }));
+            }
+
+            MissileLauncher[] directMissileLaunchers =
+                owner.GetComponentsInChildren<MissileLauncher>(true);
+            for (int index = 0; index < directMissileLaunchers.Length; index++)
+            {
+                MissileLauncher launcher = directMissileLaunchers[index];
+                if (launcher == null ||
+                    !_foundComponents.Add(launcher) ||
+                    subscriptions.Contains(launcher))
+                {
+                    continue;
+                }
+
+                string label = launcher.missilePrefab == null
+                    ? null
+                    : launcher.missilePrefab.name;
+                Action<int> handler = firedIndex =>
+                    OnMissileLauncherFired(launcher, firedIndex, owner, null, label);
+                launcher.OnFiredMissileIdx += handler;
+                subscriptions.Add(launcher, new DelegateSubscription(
+                    () =>
+                    {
+                        if (launcher != null)
+                        {
+                            launcher.OnFiredMissileIdx -= handler;
+                        }
+                    }));
+            }
+
+            RocketLauncher[] rocketLaunchers = owner.GetComponentsInChildren<RocketLauncher>(true);
+            for (int index = 0; index < rocketLaunchers.Length; index++)
+            {
+                RocketLauncher launcher = rocketLaunchers[index];
+                if (launcher == null ||
+                    !_foundComponents.Add(launcher) ||
+                    subscriptions.Contains(launcher))
+                {
+                    continue;
+                }
+
+                Action<Rocket> handler = rocket => RegisterRocket(
+                    rocket,
+                    owner,
+                    VtolActorClassifier.FirstNonEmpty(launcher.shortName, launcher.fullName));
+                launcher.OnFiredRocket += handler;
+                subscriptions.Add(launcher, new DelegateSubscription(
+                    () =>
+                    {
+                        if (launcher != null)
+                        {
+                            launcher.OnFiredRocket -= handler;
+                        }
+                    }));
+            }
+
+            subscriptions.RemoveMissing(_foundComponents);
+        }
+        finally
+        {
+            _foundComponents.Clear();
         }
     }
 
@@ -525,7 +630,15 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
                 for (int index = startIndex; index < missiles.Count; index++)
                 {
                     Missile missile = missiles[index];
-                    RegisterMissile(missile, missile == null ? null : missile.launchedByActor, null, null);
+                    // A finished missile can linger in the static list; never
+                    // re-register it as a new ACMI object.
+                    if (missile == null || missile.hasDetonated ||
+                        _weapons.ContainsKey(missile))
+                    {
+                        continue;
+                    }
+
+                    RegisterMissile(missile, missile.launchedByActor, null, null);
                 }
             }
         }
@@ -547,7 +660,17 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
 
                 for (int index = startIndex; index < rockets.Count; index++)
                 {
-                    RegisterRocket(rockets[index], null, null);
+                    Rocket rocket = rockets[index];
+                    // Inactive (pooled or finished) rockets would fail the
+                    // source availability check immediately and reappear on
+                    // every resync as short-lived ghost objects.
+                    if (rocket == null || _weapons.ContainsKey(rocket) ||
+                        !rocket.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    RegisterRocket(rocket, null, null);
                 }
             }
         }
@@ -579,12 +702,18 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
         {
             if (_missileDescriptors.TryGetValue(missile, out MissileDescriptor descriptor))
             {
-                ownerHint = ownerHint ?? descriptor.Owner;
+                // Explicit Unity null checks: `??` would keep a destroyed actor.
+                if (ownerHint == null)
+                {
+                    ownerHint = descriptor.Owner;
+                }
+
                 forcedKind = forcedKind ?? descriptor.ForcedKind;
                 labelHint = VtolActorClassifier.FirstNonEmpty(labelHint, descriptor.Label);
             }
 
-            Actor owner = GetRootActor(missile.launchedByActor ?? ownerHint);
+            Actor launchedBy = missile.launchedByActor;
+            Actor owner = GetRootActor(launchedBy != null ? launchedBy : ownerHint);
             EntityKind kind = forcedKind ?? ClassifyMissile(missile);
             ulong? parentId = ResolveObjectId(owner);
             ulong? targetId = ResolveObjectId(ResolveMissileTarget(missile));
@@ -617,6 +746,7 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
                 name,
                 initialTransform));
             _missileDescriptors.Remove(missile);
+            RemovePendingFireHandler(missile);
             Log($"{kind} registered: {entity.ObjectId:X} '{name}'" +
                 (parentId.HasValue ? $" parent {parentId.Value:X}." : "."));
         }
@@ -711,21 +841,37 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
             return;
         }
 
-        if (missile.missed && weapon.ParentObjectId.HasValue)
+        // Pick up a lock acquired since the last periodic target refresh.
+        UpdateMissileTarget(weapon, missile);
+
+        if (missile.missed)
         {
+            // A miss is never a "destroyed" event. Without a known shooter the
+            // Timeout event has no valid source, so the missile is only removed.
             weapon.MarkForRemoval(
                 TacviewEntityRemovalReason.Deleted,
                 CaptureFinalTransform(weapon),
-                TacviewEvent.Timeout(
-                weapon.ParentObjectId.Value,
-                weapon.Label,
-                weapon.TargetObjectId,
-                "Miss"));
+                weapon.ParentObjectId.HasValue
+                    ? TacviewEvent.Timeout(
+                        weapon.ParentObjectId.Value,
+                        weapon.Label,
+                        weapon.TargetObjectId,
+                        "Miss")
+                    : (TacviewEvent?)null);
+        }
+        else if (weapon.TargetObjectId.HasValue)
+        {
+            // A guided weapon that detonated on its tracked target.
+            weapon.MarkForRemoval(
+                TacviewEntityRemovalReason.Destroyed,
+                CaptureFinalTransform(weapon));
         }
         else
         {
+            // Unguided or targetless impact (for example a dumb bomb): a plain
+            // removal rather than an event-log "destroyed" entry.
             weapon.MarkForRemoval(
-                TacviewEntityRemovalReason.Destroyed,
+                TacviewEntityRemovalReason.Deleted,
                 CaptureFinalTransform(weapon));
         }
     }
@@ -737,9 +883,54 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
             return;
         }
 
+        // Rocket impacts are routine; logging each one as "destroyed" flooded
+        // the event log with one entry per rocket in a salvo.
         weapon.MarkForRemoval(
-            TacviewEntityRemovalReason.Destroyed,
+            TacviewEntityRemovalReason.Deleted,
             CaptureFinalTransform(weapon));
+    }
+
+    private void RefreshMissileTargets()
+    {
+        foreach (TrackedWeapon weapon in _weapons.Values)
+        {
+            if (weapon.Missile != null && !weapon.HasPendingRemoval)
+            {
+                UpdateMissileTarget(weapon, weapon.Missile);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Re-resolves a missile's current lock so lock-after-launch shots and
+    /// retargets show the right LockedTarget. A lost lock keeps the last known
+    /// target because the ACMI format has no documented way to clear it.
+    /// </summary>
+    private void UpdateMissileTarget(TrackedWeapon weapon, Missile missile)
+    {
+        try
+        {
+            ulong? targetId = ResolveObjectId(ResolveMissileTarget(missile));
+            if (!targetId.HasValue || targetId == weapon.TargetObjectId)
+            {
+                return;
+            }
+
+            weapon.TargetObjectId = targetId;
+            EntityMetadata current = weapon.Entity.Metadata;
+            _registry.Register(
+                missile,
+                weapon.Entity.Kind,
+                false,
+                current.WithRelationships(
+                    current.ParentObjectId,
+                    targetId,
+                    current.NextObjectId));
+        }
+        catch (Exception ex)
+        {
+            WarnThrottled($"Missile target refresh failed: {ex.Message}");
+        }
     }
 
     private static EntityTransform? CaptureFinalTransform(TrackedWeapon weapon)
@@ -895,11 +1086,29 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
             return missile.radarLock.actor;
         }
 
-        return missile.opticalTargetActor != null
-            ? missile.opticalTargetActor
-            : missile.antiRadTargetActor != null
-                ? missile.antiRadTargetActor
-                : null;
+        if (missile.opticalTargetActor != null)
+        {
+            return missile.opticalTargetActor;
+        }
+
+        if (missile.antiRadTargetActor != null)
+        {
+            return missile.antiRadTargetActor;
+        }
+
+        // Infrared missiles (for example the AIRS-T) have no radar, optical or
+        // anti-radiation target. HeatSeeker.TrackHeat sets likelyTargetActor
+        // together with seekerLock, so a positive lock means the seeker is
+        // currently tracking that actor's heat.
+        HeatSeeker heatSeeker = missile.heatSeeker;
+        if (heatSeeker != null &&
+            heatSeeker.seekerLock > 0f &&
+            heatSeeker.likelyTargetActor != null)
+        {
+            return heatSeeker.likelyTargetActor;
+        }
+
+        return null;
     }
 
     private static Actor GetRootActor(Actor actor)
@@ -979,9 +1188,11 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
 
         public ulong? ParentObjectId { get; }
 
-        public ulong? TargetObjectId { get; }
+        public ulong? TargetObjectId { get; set; }
 
         public string Label { get; }
+
+        public Missile Missile => _missile;
 
         public bool HasPendingRemoval => _lifecycle.HasPendingRemoval;
 
@@ -1116,21 +1327,50 @@ internal sealed class VtolWeaponRegistryAdapter : IDisposable
 
     private sealed class OwnerSubscriptions : IDisposable
     {
-        private readonly List<IDisposable> _subscriptions = new List<IDisposable>();
+        private readonly Dictionary<UnityEngine.Object, IDisposable> _byComponent =
+            new Dictionary<UnityEngine.Object, IDisposable>(ReferenceEqualityComparer.Instance);
+        private readonly List<UnityEngine.Object> _staleComponents = new List<UnityEngine.Object>();
 
-        public void Add(IDisposable subscription)
+        public bool Contains(UnityEngine.Object component)
         {
-            _subscriptions.Add(subscription);
+            return _byComponent.ContainsKey(component);
+        }
+
+        public void Add(UnityEngine.Object component, IDisposable subscription)
+        {
+            _byComponent.Add(component, subscription);
+        }
+
+        public void RemoveMissing(HashSet<UnityEngine.Object> foundComponents)
+        {
+            _staleComponents.Clear();
+            foreach (UnityEngine.Object component in _byComponent.Keys)
+            {
+                if (component == null || !foundComponents.Contains(component))
+                {
+                    _staleComponents.Add(component);
+                }
+            }
+
+            for (int index = 0; index < _staleComponents.Count; index++)
+            {
+                UnityEngine.Object component = _staleComponents[index];
+                _byComponent[component].Dispose();
+                _byComponent.Remove(component);
+            }
+
+            _staleComponents.Clear();
         }
 
         public void Dispose()
         {
-            for (int index = _subscriptions.Count - 1; index >= 0; index--)
+            foreach (IDisposable subscription in _byComponent.Values)
             {
-                _subscriptions[index].Dispose();
+                subscription.Dispose();
             }
 
-            _subscriptions.Clear();
+            _byComponent.Clear();
+            _staleComponents.Clear();
         }
     }
 
