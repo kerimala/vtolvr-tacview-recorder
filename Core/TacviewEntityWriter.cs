@@ -218,21 +218,13 @@ public sealed class TacviewEntityWriter : IDisposable
         string requestedPath = Path.Combine(
             outputDirectory,
             TacviewFileName.Build(referenceTimeUtc, missionName));
-        string finalPath = GetAvailablePath(requestedPath);
+        FileStream stream = TacviewRecordingFiles.CreateTemporary(requestedPath, out string finalPath);
         string temporaryPath = finalPath + ".tmp";
 
-        FileStream stream = null;
         StreamWriter writer = null;
 
         try
         {
-            stream = new FileStream(
-                temporaryPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.Read,
-                4096,
-                FileOptions.SequentialScan);
             writer = new StreamWriter(stream, new UTF8Encoding(true), 4096)
             {
                 AutoFlush = false
@@ -376,7 +368,7 @@ public sealed class TacviewEntityWriter : IDisposable
         }
 
         string destinationPath = File.Exists(FinalPath)
-            ? GetAvailablePath(FinalPath)
+            ? TacviewRecordingFiles.GetAvailablePath(FinalPath)
             : FinalPath;
         _fileMover.Move(_temporaryPath, destinationPath);
         FinalPath = destinationPath;
@@ -791,27 +783,6 @@ public sealed class TacviewEntityWriter : IDisposable
         }
 
         return left.ObjectId < right.ObjectId ? -1 : 1;
-    }
-
-    private static string GetAvailablePath(string requestedPath)
-    {
-        if (!File.Exists(requestedPath) && !File.Exists(requestedPath + ".tmp"))
-        {
-            return requestedPath;
-        }
-
-        string directory = Path.GetDirectoryName(requestedPath);
-        string fileName = Path.GetFileNameWithoutExtension(requestedPath);
-        string extension = Path.GetExtension(requestedPath);
-
-        for (int suffix = 1; ; suffix++)
-        {
-            string candidate = Path.Combine(directory, $"{fileName}_{suffix}{extension}");
-            if (!File.Exists(candidate) && !File.Exists(candidate + ".tmp"))
-            {
-                return candidate;
-            }
-        }
     }
 
     private static string EscapeText(string value)

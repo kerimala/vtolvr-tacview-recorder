@@ -27,14 +27,24 @@ public static class TacviewFileName
         bool previousWasReplacement = false;
         bool hasValidCharacter = false;
 
-        foreach (char character in missionName.Trim())
+        string trimmed = missionName.Trim();
+        for (int index = 0; index < trimmed.Length && result.Length < MaximumMissionNameLength; index++)
         {
-            if (result.Length >= MaximumMissionNameLength)
+            char character = trimmed[index];
+            if (char.IsSurrogatePair(trimmed, index))
             {
-                break;
+                if (result.Length + 2 > MaximumMissionNameLength)
+                {
+                    break;
+                }
+
+                result.Append(character).Append(trimmed[++index]);
+                previousWasReplacement = false;
+                hasValidCharacter = true;
+                continue;
             }
 
-            bool invalid = char.IsControl(character) ||
+            bool invalid = char.IsControl(character) || char.IsSurrogate(character) ||
                 InvalidWindowsFileNameCharacters.IndexOf(character) >= 0;
 
             if (invalid)

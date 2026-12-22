@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
 using VTOLVRTacviewSPRecorder.Core;
 
@@ -90,10 +89,10 @@ internal sealed class RecorderSession : IDisposable
         try
         {
             DateTimeOffset startUtc = DateTimeOffset.UtcNow;
-            string outputDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                "Tacview",
-                "VTOL VR");
+            string outputDirectory = TacviewRecordingFiles.RecordingDirectory(
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.MyDocuments,
+                    Environment.SpecialFolderOption.DoNotVerify));
 
             _entityRegistry = new EntityRegistry();
             _sampleScheduler = new EntitySampleScheduler();

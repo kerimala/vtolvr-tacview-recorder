@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using VTOLVRTacviewSPRecorder.Core;
 using Xunit;
 
@@ -382,6 +383,70 @@ public sealed class TacviewCoreTests
 
         Assert.Equal("20260809_123456_789Z_Test_Mission_.acmi", fileName);
         Assert.Equal("Mission", TacviewFileName.SanitizeMissionName("<>:*?"));
+    }
+
+    [Fact]
+    public void RecordingDirectoryUsesTheResolvedDocumentsFolder()
+    {
+        string documents = Path.Combine(Path.GetTempPath(), "OneDrive", "Dokumente");
+        Assert.Equal(Path.Combine(documents, "Tacview", "VTOL VR"),
+            TacviewRecordingFiles.RecordingDirectory(documents));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Documents")]
+    [InlineData(@"C:Documents")]
+    [InlineData(@"\Documents")]
+    public void RecordingDirectoryRejectsMissingOrRelativePaths(string documents)
+    {
+        Assert.Throws<InvalidOperationException>(() => TacviewRecordingFiles.RecordingDirectory(documents));
+    }
+
+    [Fact]
+    public void FileNameKeepsWholeSurrogatePairsAtTheLengthLimit()
+    {
+        const string aircraft = "\U0001F681";
+        string prefix = new string('A', 78);
+        Assert.Equal(prefix + aircraft, TacviewFileName.SanitizeMissionName(prefix + aircraft + "Z"));
+        Assert.Equal(prefix + "B", TacviewFileName.SanitizeMissionName(prefix + "B" + aircraft));
+        Assert.Equal("A_B_C", TacviewFileName.SanitizeMissionName("A\uD83DB\uDE81C"));
+    }
+
+    [Fact]
+    public void SimultaneousWritersKeepExistingRecordingsAndReserveDifferentTemporaryFiles()
+    {
+        string directory = CreateTemporaryDirectory();
+        try
+        {
+            const string mission = "Same start";
+            string original = Path.Combine(directory, TacviewFileName.Build(ReferenceTime, mission));
+            string recovered = Path.ChangeExtension(original, null) + "_1.acmi.tmp";
+            File.WriteAllText(original, "finished");
+            File.WriteAllText(recovered, "recoverable");
+            const int count = 16;
+            Parallel.For(0, count, index =>
+            {
+                if (index % 2 == 0)
+                {
+                    using var writer = TacviewEntityWriter.CreateFile(directory, mission, ReferenceTime);
+                }
+                else
+                {
+                    using var writer = TacviewAcmiWriter.CreateFile(directory, mission, ReferenceTime);
+                }
+            });
+            Assert.Equal("finished", File.ReadAllText(original));
+            Assert.Equal("recoverable", File.ReadAllText(recovered));
+            Assert.Equal(count + 1, Directory.GetFiles(directory, "*.acmi").Length);
+            Assert.Single(Directory.GetFiles(directory, "*.tmp"));
+        }
+        finally
+        {
+            DeleteTemporaryDirectory(directory);
+        }
     }
 
     [Fact]

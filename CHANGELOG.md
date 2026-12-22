@@ -7,6 +7,11 @@ version has been published.
 
 ### Fixed
 
+- Writers now reserve a unique temporary file before writing. Simultaneous
+  starts keep separate recordings and leave existing recovery files intact.
+- A long mission name can end at an emoji without producing a broken filename.
+  If Windows cannot resolve Documents, the recorder logs a startup failure
+  instead of using a relative path under the game directory.
 - A normal Unity quit now closes an active recording even if no mission
   exit or mod unload event arrives first. Forced termination can still leave
   a recoverable `.acmi.tmp` file.
