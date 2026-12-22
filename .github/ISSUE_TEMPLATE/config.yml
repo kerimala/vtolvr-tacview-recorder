@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Record and replay your first flight
+    url: https://github.com/kerimala/vtolvr-tacview-recorder#how-to-record-your-first-flight
+    about: Enable the recorder, find the saved ACMI and play it in Tacview.
   - name: Read support and privacy guidance
     url: https://github.com/kerimala/vtolvr-tacview-recorder/blob/main/SUPPORT.md
     about: What to include in a report and what must never be uploaded.
   - name: Read the current beta limitations
-    url: https://github.com/kerimala/vtolvr-tacview-recorder/blob/main/docs/RELEASE_NOTES_0.5.0_COMMUNITY_BETA_DRAFT.md
+    url: https://github.com/kerimala/vtolvr-tacview-recorder#current-limitations
     about: Check known limitations before opening an issue.

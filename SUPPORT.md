@@ -1,11 +1,31 @@
 # Support and feedback
 
-GitHub Issues is the primary structured feedback channel for this project.
-Reddit comments and other community discussions are useful for discovery and
-announcements, but they are not the canonical triage queue. There is currently
-no public support e-mail address; do not invent or guess an address and do not
-send private logs to an unverified account. This project has no automatic
-feedback upload or telemetry channel.
+## Where is my flight?
+
+Follow the [first-flight guide](README.md#how-to-record-your-first-flight)
+with **Target Practice**. Recording starts automatically in single-player.
+Exit the mission normally, then press **Win + R** and enter `shell:Personal`.
+Open **Tacview → VTOL VR** in the Documents folder that Windows shows you.
+Sort by **Date modified** and open the newest `.acmi` in Tacview.
+
+If the file is missing, open `Player.log` from the same game session before
+launching VTOL VR again. You can paste this path into **Win + R** on Windows.
+
+```text
+%USERPROFILE%\AppData\LocalLow\Boundless Dynamics, LLC\VTOLVR\Player.log
+```
+
+| What you see | What to check |
+| --- | --- |
+| No `[VTOLVRTacviewSPRecorder]` lines | Let Steam finish downloading, refresh the Mod Loader, enable **Load on Start** for the recorder and click **Play** in the loader. |
+| `Awake at` but no `Recorder session started` | Check that you loaded the intended copy. Disable any duplicate manual or Workshop copy. Use 0.5.2 or newer to avoid the old VTOLAPI startup issue. Try a single-player mission and look for readiness warnings or startup errors. |
+| `Recorder session start ignored: multiplayer mission` | Multiplayer and co-op sessions are skipped. |
+| `Recorder session started` or `Recorder session stopped` | The log shows the output path. Documents may be redirected to OneDrive. If you restarted the mission, check for a separate file for each attempt. |
+| Only `.acmi.tmp` | This is the working file during flight. If it remains after returning to the menu, keep the original and look for `incomplete ACMI`, `session faulted` or `Failed to finalize`. Check free space and write access to Documents. |
+| Flight plays but terrain or labels look wrong | Restart Tacview and reopen the recording. Check [terrain setup](README.md#tacview-setup). A warning about a missing `MapId` alone does not mean the flight was lost. |
+
+This project has no automatic feedback upload or telemetry channel. Redact
+personal paths, including those in the recorder's own log messages.
 
 ## Which form to use
 
@@ -13,23 +33,20 @@ feedback upload or telemetry channel.
 - Use the [feature request form](https://github.com/kerimala/vtolvr-tacview-recorder/issues/new?template=feature_request.yml) for a new capability or workflow improvement.
 - Search existing issues before opening a new one. Keep one problem or proposal per issue and include the exact recorder, VTOL VR, Mod Loader, and Tacview versions.
 
-Reddit comments and other community discussions are welcome for discovery and
-announcements, but GitHub Issues are the canonical place for a report that
-needs triage. If a
-useful report starts elsewhere, please bring the reproducible details and
-sanitized evidence into one GitHub issue rather than posting the same report in
-multiple places.
+If you first reported a problem on Steam or Reddit, put the steps and sanitized
+evidence in one GitHub issue so the discussion stays together.
 
 ## Evidence checklist
 
 For a bug, the issue form asks for the mission/map, reproduction steps,
 expected and actual behavior, and evidence from:
 
-- `Player.log`, normally at `%USERPROFILE%\AppData\LocalLow\Boundless Dynamics, LLC\VTOLVR\Player.log`
-- the finalized single-player `.acmi`, normally under `%USERPROFILE%\Documents\Tacview\VTOL VR`
+- the relevant recorder lines from [Player.log](#where-is-my-flight)
+- the finalized single-player `.acmi` under `Documents\Tacview\VTOL VR`
 - a Tacview screenshot or short recording showing the result
 
-Attach only the smallest relevant excerpt or file. Include an approximate
+If a file was never created, say so in the evidence field. Attach only the
+smallest relevant excerpt or file. Include an approximate
 mission time when the behavior is visible only during a particular event.
 
 ## Privacy and redistribution rules

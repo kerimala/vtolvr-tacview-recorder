@@ -10,7 +10,7 @@ body:
       value: |
         Thanks for helping improve the recorder. Please search existing issues first and submit one issue per problem.
 
-        This project records **single-player missions only**. Please do not use this form to report missing multiplayer recording support.
+        This project records **single-player missions only**. If you can't find your flight, try the [recording checklist](https://github.com/kerimala/vtolvr-tacview-recorder/blob/main/SUPPORT.md#where-is-my-flight).
 
   - type: checkboxes
     id: scope
@@ -18,7 +18,7 @@ body:
       label: Supported scope
       description: Confirm that the report is within the supported product scope.
       options:
-        - label: This happened during a VTOL VR single-player mission.
+        - label: This concerns recording or setting up a VTOL VR single-player mission.
           required: true
 
   - type: dropdown
@@ -39,7 +39,7 @@ body:
     attributes:
       label: Recorder version
       description: Copy the exact version from the package or release notes.
-      placeholder: "0.5.0-beta.1"
+      placeholder: "e.g. 0.5.2-beta.1 (Workshop)"
     validations:
       required: true
 
@@ -48,7 +48,7 @@ body:
     attributes:
       label: VTOL VR version
       description: Include the exact game version shown by Steam or in the game logs.
-      placeholder: "e.g. 1.11.0"
+      placeholder: "e.g. 1.13.4m1"
     validations:
       required: true
 
@@ -57,7 +57,7 @@ body:
     attributes:
       label: VTOL VR Mod Loader version
       description: Include the exact Mod Loader version.
-      placeholder: "e.g. 2.x.y"
+      placeholder: "e.g. 6.11.0"
     validations:
       required: true
 
@@ -74,7 +74,7 @@ body:
     id: mission
     attributes:
       label: Mission and map
-      description: Name the mission/campaign and map, for example Island Campaign / Akutan.
+      description: Name the mission and map, or say if setup failed before you could fly.
       placeholder: "e.g. Island Campaign / Akutan"
     validations:
       required: true
@@ -114,7 +114,7 @@ body:
     attributes:
       label: Player.log evidence
       description: Attach a redacted Player.log or paste the relevant excerpt. Redact Windows usernames, full paths, tokens, keys, and any other private data before submitting.
-      placeholder: "Drag a redacted Player.log here, or paste the relevant lines."
+      placeholder: "Paste the relevant redacted lines, or explain why no log is available."
     validations:
       required: true
 
@@ -123,7 +123,7 @@ body:
     attributes:
       label: ACMI evidence
       description: Attach the finalized ACMI or paste a small relevant excerpt with the approximate time/object. Do not attach recordings containing other players' data.
-      placeholder: "Drag a redacted single-player .acmi here, or paste a focused excerpt."
+      placeholder: "Paste a redacted excerpt, or say whether there was only an .acmi.tmp or no file at all."
     validations:
       required: true
 
@@ -146,7 +146,7 @@ body:
           required: true
         - label: I did not attach VTOL VR terrain RAW/XML caches, extracted game assets, or other files that should remain local.
           required: true
-        - label: The attached recording/evidence contains only my own single-player session and no other players' multiplayer data.
+        - label: Any evidence I attached contains no other players' multiplayer data.
           required: true
 
   - type: checkboxes
