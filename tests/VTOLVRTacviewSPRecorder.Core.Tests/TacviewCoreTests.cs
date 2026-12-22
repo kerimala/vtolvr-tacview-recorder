@@ -476,9 +476,16 @@ public sealed class TacviewCoreTests
         Assert.Equal(
             "Tacview Singleplayer Recorder [0.5.2-beta.1]",
             root.GetProperty("Title").GetString());
-        Assert.Contains("terrain", root.GetProperty("Description").GetString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Community beta", root.GetProperty("Description").GetString());
-        Assert.Contains("pooled VTOL VR Bullet", root.GetProperty("Description").GetString());
+        string description = root.GetProperty("Description").GetString();
+        Assert.Contains("Load on Start", description);
+        Assert.Contains("Play", description);
+        Assert.Contains("automatically", description);
+        Assert.Contains(@"Documents\Tacview\VTOL VR", description);
+        Assert.Contains(".acmi", description);
+        Assert.Contains("terrain", description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Community beta", description);
+        Assert.Contains("pooled VTOL VR Bullet", description);
+        Assert.True(root.GetProperty("MetaData").GetProperty("AllowLoadOnStart").GetBoolean());
         Assert.Equal(0, root.GetProperty("PublishFieldId").GetInt32());
         Assert.Empty(root.GetProperty("DependenciesIds").EnumerateArray());
         Assert.Equal(
