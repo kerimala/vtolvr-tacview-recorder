@@ -1,7 +1,51 @@
 # Tacview Singleplayer Recorder
 
-Records VTOL VR single-player missions as Tacview ACMI 2.2 files for
-post-flight review.
+**Recording starts automatically** when your VTOL VR single-player mission is
+ready. Leave the mission to save the flight, then open the newest `.acmi` in
+Tacview. There is no record button. Tacview can stay closed while you fly.
+
+## How to record your first flight
+
+1. Install [VTOL VR Mod Loader](https://store.steampowered.com/app/3018410/VTOL_VR_Mod_Loader/)
+   on the [same drive as VTOL VR](https://vtolvr-mods.com/docs/getting-started/).
+   Install [Tacview 1.9.5 or newer](https://www.tacview.net/download/latest/en/).
+   [Tacview Starter](https://www.tacview.net/features/starter/en/) is free for
+   personal use and supports playback.
+2. [Subscribe to the recorder on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3798566504).
+   Wait for the download, then open **VTOL VR Mod Loader** from your Steam library.
+3. Click **Refresh**, find **Tacview Singleplayer Recorder** and enable
+   **Load on Start** with the rocket icon. Click **Play** in the Mod Loader
+   each time you want to record.
+4. Fly a **single-player** mission such as **Target Practice**. Leave the
+   mission normally and return to the menu. Multiplayer and co-op are skipped.
+5. Press **Win + R**, enter `shell:Personal` and press **Enter** to open your
+   Windows Documents folder. Open **Tacview → VTOL VR** and sort by **Date modified**.
+6. In Tacview, choose **File → Open** and select the newest `.acmi` from that
+   folder. Select your aircraft and press **Play**. The
+   [Tacview walkthrough](https://raia-software-inc.gitbook.io/tacview/getting-started/opening-a-file)
+   shows how to follow it with the camera.
+
+**Save location** — `Documents\Tacview\VTOL VR`. Windows may put Documents
+in OneDrive. The filename includes the UTC start time and mission name.
+
+### Can't find a recording?
+
+- **Only an `.acmi.tmp` file?** This is normal during flight. Leave the mission
+  before closing the game. If the file remains, keep it and check the log.
+- **No folder or file?** Check that one copy is enabled, start the game through
+  the Mod Loader and try Target Practice. Version 0.5.2 works without VTOLAPI.
+  Search [Player.log](SUPPORT.md#evidence-checklist) for `Recorder session started`
+  to find the exact output path. Redact personal paths before sharing logs.
+- **Wrong terrain or aircraft labels?** Restart Tacview after the first flight
+  or a new map, then reopen the file. See [Tacview setup](#tacview-setup).
+
+### Manual installation
+
+Use this option if you don't use the Workshop copy. Close VTOL VR and the Mod
+Loader. Download the recorder ZIP from [GitHub Releases](https://github.com/kerimala/vtolvr-tacview-recorder/releases)
+and extract its `VTOLVRTacviewSPRecorder` folder into the game's `@Mod Loader/Mods/`
+directory. The folder should contain `VTOLVRTacviewSPRecorder.dll` and `item.json`.
+Open the Mod Loader and continue from step 3. Keep only one copy enabled.
 
 ## Status
 
@@ -49,43 +93,6 @@ When the mod loads, it automatically installs or updates its bundled
 This fixes labels such as **F-4** for an EF-24G with the correct F-14 model.
 Restart Tacview after the first installation or an update; existing recordings
 also receive the corrected labels. No separate XML installation is needed.
-
-## Requirements
-
-- VTOL VR
-- VTOL VR Mod Loader
-- Tacview 1.9.5 or newer
-- .NET 8 SDK, only when building from source
-
-VTOLAPI is optional for this recorder. Other mods may still need it.
-
-## Installation
-
-Subscribe via [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3798566504)
-or get the ZIP from [GitHub Releases](https://github.com/kerimala/vtolvr-tacview-recorder/releases).
-
-For a manual install, close VTOL VR and the Mod Loader and extract the folder
-`VTOLVRTacviewSPRecorder` into your game's `@Mod Loader/Mods/` directory.
-The mod folder contains `VTOLVRTacviewSPRecorder.dll` and `item.json`.
-Do not install both a manual copy and a Workshop copy of this recorder.
-
-No game dependencies, terrain caches, or debug symbols are included.
-
-## Usage
-
-1. Start VTOL VR through the Mod Loader.
-2. Enter a supported single-player mission.
-3. Fly the mission normally.
-4. Leave the mission normally so the recording can be finalized.
-
-Recordings are written automatically to:
-
-```text
-Documents\Tacview\VTOL VR
-```
-
-Open the finished `.acmi` file in Tacview. A remaining `.acmi.tmp` file means
-the recording was interrupted or could not be finalized.
 
 ## Local terrain companion
 
@@ -173,8 +180,9 @@ license, EULA, asset, and privacy boundaries.
 
 ## Build from source
 
-The project uses the default Steam installation paths. If VTOL VR or the Mod
-Loader is installed elsewhere, override the matching MSBuild properties.
+Install the .NET 8 SDK to build from source. The project uses the default
+Steam installation paths. If VTOL VR or the Mod Loader is installed elsewhere,
+override the matching MSBuild properties.
 
 ```powershell
 dotnet restore
