@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Flight review · VTOL VR</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b1118; --panel: #121b25; --edge: #273441; --faint: #1c2834;
+  --ink: #edf4fa; --dim: #9babbe; --mint: #65e5c1; --sky: #79baff;
+  --amber: #ffbf78; --lilac: #c4a4ff; --mono: "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, sans-serif }
+main { max-width: 1152px; margin: auto; padding: 26px clamp(14px, 3vw, 36px) 18px }
+header, .bar, .row, .transport, .pills, .brand, .actions, .tag, footer { display: flex; align-items: center; gap: 10px }
+header, .bar, footer { justify-content: space-between; flex-wrap: wrap }
+.brand { font-weight: 650; font-size: 17px }
+.brand svg { width: 30px; height: 30px }
+button, select {
+  font: 600 13px "Segoe UI", system-ui, sans-serif; color: var(--ink);
+  border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); min-height: 36px;
+  padding: 7px 12px; cursor: pointer; max-width: 100%; text-overflow: ellipsis;
+}
+button:hover, select:hover { border-color: var(--mint) }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px }
+.primary { background: var(--mint); color: #09271f; border-color: transparent; font-weight: 700 }
+.primary:hover { background: #99f5da }
+#empty { text-align: center; border: 1px dashed #455868; border-radius: 16px; padding: 62px 18px; margin: 36px 0 }
+#empty p { max-width: 490px; margin: 12px auto 24px; color: var(--dim) }
+body.drag main { outline: 2px dashed var(--mint); outline-offset: -6px }
+h1, h2, p { margin: 0 }
+h1 { font-size: clamp(22px, 3vw, 30px); letter-spacing: -.025em; font-weight: 630; line-height: 1.24; overflow-wrap: anywhere }
+h2, .eyebrow { text-transform: uppercase; color: var(--dim); font-size: 11px; font-weight: 650; letter-spacing: .12em }
+#flight { margin: 26px 0 16px; min-width: 0 }
+#kind { margin-bottom: 5px; color: var(--mint) }
+.actions, .pills { flex-wrap: wrap }
+#flight .actions { margin-top: 5px }
+#aircraft { max-width: min(230px, 65vw) }
+#status, #note { color: var(--amber); font-size: 13px; overflow-wrap: anywhere }
+#status:not(:empty), #note:not(:empty) { margin-top: 14px }
+.layout { display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.42fr); gap: 14px }
+.card { border: 1px solid var(--edge); border-radius: 14px; padding: 16px; background: var(--panel); min-width: 0 }
+.track { display: flex; flex-direction: column; gap: 12px }
+#hdg, .mono, .value, #position, .tag time { font-family: var(--mono); font-variant-numeric: tabular-nums }
+#hdg { font-size: 14px }
+.map { position: relative; flex: 1; min-height: 235px; border-radius: 9px; overflow: hidden; background: #0e1620 }
+.map>svg { width: 100%; height: 100%; position: absolute; inset: 0 }
+#path, #flown { stroke-linecap: round; stroke-linejoin: round; fill: none; vector-effect: non-scaling-stroke }
+#path { stroke: #51667c; stroke-width: 2.5 }
+#flown { stroke: var(--mint); stroke-width: 2.6; vector-effect: none }
+#mapScale { position: absolute; bottom: 8px; left: 10px; font: 11px var(--mono); color: var(--dim) }
+.tag { background: var(--faint); color: var(--dim); font-size: 12px; padding: 5px 9px; border-radius: 6px; gap: 6px }
+.tag b { color: var(--ink); font-weight: 600 }
+.tag.live { color: var(--mint); background: #183330 }
+#charts { display: flex; flex-direction: column; justify-content: space-evenly; padding: 4px 16px }
+.row { min-height: 80px; gap: 10px }
+.row+.row { border-top: 1px solid var(--edge) }
+.info { width: 108px; flex: none; color: var(--dim); font-size: 12px }
+.value { display: block; font-size: 20px; letter-spacing: -.04em; font-weight: 600; color: var(--ink) }
+.unit { color: var(--dim); margin-left: 4px; font: 12px "Segoe UI", system-ui, sans-serif }
+.plot { flex: 1; min-width: 0; position: relative; height: 58px; cursor: crosshair; touch-action: pan-y }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible }
+.hair, .dot { position: absolute; pointer-events: none; left: 0; top: 0 }
+.hair { height: 100%; border-left: 1px solid #e8f4ff85 }
+.dot { height: 8px; width: 8px; border-radius: 50%; transform: translate(-50%, -50%); background: currentColor; box-shadow: 0 0 0 2px var(--panel) }
+.bounds { font: 11px var(--mono); text-align: right; width: 52px; color: var(--dim); display: grid; gap: 22px }
+#controls { margin-top: 14px }
+#play { color: var(--mint); min-width: 66px }
+#seek { accent-color: var(--mint); width: 100%; min-width: 0; cursor: pointer }
+#position { font-size: 14px; white-space: nowrap }
+#end { color: var(--dim); font: 13px var(--mono) }
+#events:not(:empty) { border-top: 1px solid var(--edge); margin-top: 14px; padding-top: 14px }
+#events button { padding: 6px 10px; min-height: 32px }
+#events time { font: 12px var(--mono); margin-left: 7px; color: var(--dim) }
+#events button:hover, #events button.active { color: var(--mint); border-color: var(--mint) }
+footer { margin-top: 16px; font-size: 12px; color: var(--dim) }
+@media (max-width: 760px) {
+  main { padding-top: 16px }
+  .layout { grid-template-columns: minmax(0, 1fr) }
+  .track { display: grid; grid-template-columns: minmax(115px, 1fr) minmax(0, 1.3fr); gap: 8px 14px }
+  .track .bar { grid-column: 2; justify-content: start; align-self: end }
+  .map { grid-row: 1/3; min-height: 156px }
+  #systems { grid-column: 2; align-self: start; gap: 6px }
+  .row { min-height: 70px }
+  .card { padding: 12px }
+  .plot { height: 48px }
+}
+@media (max-width: 490px) {
+  .brand { font-size: 15px }
+  .brand svg { width: 23px }
+  button, select { font-size: 12px; padding: 6px 9px }
+  header, .actions, .transport, .row { gap: 7px }
+  #flight { margin-top: 20px }
+  #charts { padding: 3px 11px }
+  .info { width: 81px; font-size: 11px }
+  .value { font-size: 17px }
+  .unit { font-size: 11px }
+  .bounds { width: 39px; font-size: 10px }
+  #play { min-width: 55px }
+  .tag { padding: 4px 6px; font-size: 11px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M2 23 14 5h4L9 23zm11 0 7-11 10 15H11" stroke="var(--mint)" stroke-width="2.2" stroke-linejoin="round"/></svg>
+    VTOL VR <span style="color:var(--dim)">/</span> Flight review
+  </div>
+  <div class="actions">
+    <input id="file" type="file" accept=".acmi" hidden>
+    <button id="demoButton" hidden>Demo</button>
+    <button id="open" class="primary">Open ACMI</button>
+  </div>
+</header>
+<div id="status" role="status"></div>
+<section id="empty">
+  <h1>Drop a recording here</h1>
+  <p>Find your completed .acmi file in <strong>Documents\Tacview\VTOL VR</strong>. You can review your path, flight instruments and landing without uploading your file.</p>
+  <button id="choose" class="primary">Choose a flight</button>
+</section>
+<section id="review" hidden>
+  <div id="flight" class="bar">
+    <div><p class="eyebrow" id="kind"></p><h1 id="mission"></h1></div>
+    <div class="actions">
+      <select id="aircraft" aria-label="Player aircraft"></select>
+      <select id="units" aria-label="Display units"><option value="aviation">kt · ft</option><option value="metric">m/s · m</option></select>
+      <button id="csv" title="Save recorded samples in metric units">Save CSV</button>
+    </div>
+  </div>
+  <div class="layout">
+    <section class="track card">
+      <div class="bar"><h2>Flight path</h2><span id="hdg"></span></div>
+      <div class="map">
+        <svg viewBox="0 0 320 300" role="img" aria-label="Flight path in the game's horizontal coordinates">
+          <defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#223140" stroke-width="1"/></pattern></defs>
+          <rect x="-200" y="-200" width="720" height="700" fill="url(#grid)"/>
+          <path id="path"/><path id="flown"/>
+          <g id="plane"><circle r="16" fill="var(--mint)" opacity=".15"/>
+            <path d="M0 -14 2 -10 3 -3 13 4 13 6 3 3 2 9 6 12 6 13 0 11 -6 13 -6 12 -2 9 -3 3 -13 6 -13 4 -3 -3 -2 -10Z" fill="#f3fffb" stroke="#0e1620" stroke-width="1.1"/>
+          </g>
+        </svg>
+        <span id="mapScale"></span>
+      </div>
+      <div class="pills" id="systems"></div>
+    </section>
+    <section class="card" id="charts" aria-label="Instrument history"></section>
+  </div>
+  <div class="card" id="controls">
+    <div class="transport">
+      <button id="play">Play</button>
+      <output id="position" for="seek"></output>
+      <input id="seek" type="range" min="0" step="1" value="0" aria-label="Time in flight">
+      <span id="end"></span>
+    </div>
+    <nav id="events" class="pills" aria-label="Flight events"></nav>
+  </div>
+  <p id="note"></p>
+</section>
+<footer><span>Local files only · No upload</span><span id="help">VTOL VR Tacview Singleplayer Recorder · ACMI 2.2</span></footer>
+</main>
+<script type="application/octet-stream" id="demo"></script>
+<script id="acmi">
+"use strict";
+// This reads the recorder's ACMI 2.2 subset. Keep only the latest pose of
+// each AI aircraft until a pilot or instrument identifies a player aircraft.
+const instruments = ["IAS","TAS","AOA","VerticalGForce","FuelWeight","FuelVolume","OnGround","LandingGear","Tailhook"];
+const axes = ["longitude","latitude","altitude","bank","pitch","yaw","east","north","heading"];
+const positive = new Set(["IAS","TAS","FuelWeight","FuelVolume"]);
+const switches = new Set(["OnGround","LandingGear","Tailhook"]);
+const columns = ["time", ...axes, ...instruments];
+
+function fields(line) {
+  const values = Object.create(null);
+  for (const token of line.match(/(?:[^,\\]|\\.)+/g) || []) {
+    const eq = token.indexOf("=");
+    if (eq > 0) values[token.slice(0, eq)] = token.slice(eq + 1).replace(/\\([\\,])/g, "$1");
+  }
+  return values;
+}
+
+function readValue(raw, key) {
+  if (!raw || !/^-?\d+(?:\.\d+)?$/.test(raw)) return;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || (positive.has(key) && n < 0)) return;
+  if (switches.has(key) && n !== 0 && n !== 1) return;
+  if (key === "AOA" && Math.abs(n) > 180) return;
+  return n;
+}
+
+class FlightLog {
+  constructor() {
+    this.title = "";
+    this.time = 0;
+    this.count = 0;
+    this.live = new Map();
+    this.tracks = [];
+  }
+
+  line(line) {
+    if (!line || line.startsWith("//")) return;
+    if (line.startsWith("#")) {
+      const t = readValue(line.slice(1));
+      if (t == null || t < this.time) throw Error("The time sequence in this file is invalid.");
+      this.time = t;
+      return;
+    }
+    if (line.startsWith("-")) {
+      this.live.delete(line.slice(1));
+      return;
+    }
+    if (line === "FileType=text/acmi/tacview") this.acmi = true;
+    if (line === "FileVersion=2.2") this.version = true;
+    if (line === "0,DataRecorder=VTOL VR Tacview Singleplayer Recorder") this.recorder = true;
+    if (line.startsWith("0,Title=")) this.title = fields(line).Title.slice(0, 200);
+    if (line.startsWith("0,Event=")) {
+      const [type, id] = line.slice(8).split("|", 2);
+      const track = this.live.get(id);
+      if (!track?.points.length || (type !== "TakenOff" && type !== "Landed")) return;
+      const edge = track.points[track.edge];
+      const landed = type === "Landed";
+      // Mark the first sample of the confirmed contact change when available.
+      const measured = edge && edge.OnGround === Number(landed) && this.time - edge.time <= 1.3;
+      const index = measured ? track.edge : track.points.length - 1;
+      track.events.push({ index, landed });
+      return;
+    }
+    const comma = line.indexOf(",");
+    if (comma <= 0 || line[0] === "0") return;
+    const id = line.slice(0, comma);
+    let track = this.live.get(id);
+    if (!track) {
+      if (!/^[0-9A-F]{1,16}$/.test(id) || (id !== "100" && !line.includes(",Type=Air"))) return;
+      track = { id, name: "Aircraft", state: {}, points: [], events: [], player: id === "100" };
+      this.live.set(id, track);
+    }
+    const props = fields(line.slice(comma + 1));
+    if (props.Name) track.name = props.Name.slice(0, 100);
+    if (props.Pilot) track.player = true;
+    if (props.T) {
+      const pose = props.T.split("|");
+      if (pose.length !== 6 && pose.length !== axes.length) throw Error("Expected six or nine VTOL VR position fields.");
+      for (let i = 0; i < pose.length; i++) {
+        if (pose[i] !== "") track.state[axes[i]] = readValue(pose[i], axes[i]);
+      }
+    }
+    let changed = false;
+    for (const key of instruments) {
+      if (!(key in props)) continue;
+      const value = readValue(props[key], key);
+      if (key === "OnGround" && track.state[key] !== value) track.edge = track.points.length;
+      track.state[key] = value;
+      track.player = changed = true;
+    }
+    if (!track.player || (!props.T && !changed) || track.state.altitude == null) return;
+    if (++this.count > 500000) throw Error("This flight exceeds 500,000 player samples. Open it in Tacview.");
+    if (!track.points.length) this.tracks.push(track);
+    track.points.push({ time: this.time, ...track.state });
+  }
+
+  finish() {
+    if (!this.acmi || !this.version || !this.recorder) {
+      throw Error("Choose a plain .acmi file from VTOL VR Tacview Singleplayer Recorder.");
+    }
+    if (!this.tracks.length) throw Error("This recording contains no player positions.");
+    this.live.clear();
+    return this;
+  }
+}
+
+async function parseFlight(file, progress = () => {}) {
+  const log = new FlightLog();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const chunk = 256 * 1024;
+  let pending = "";
+  for (let start = 0; start < file.size; start += chunk) {
+    const bytes = await file.slice(start, start + chunk).arrayBuffer();
+    const lines = (pending + decoder.decode(bytes, {stream:true})).split(/\r?\n/);
+    pending = lines.pop();
+    if (pending.length > 1024 * 1024) throw Error("This does not look like a plain ACMI file.");
+    for (const line of lines) log.line(line);
+    progress(Math.min(start + chunk, file.size) / file.size);
+  }
+  log.line((pending + decoder.decode()).trimEnd());
+  return log.finish();
+}
+
+function csv(track) {
+  const header = "Time_s,Longitude_deg,Latitude_deg,AltitudeMSL_m,Bank_deg,Pitch_deg,Yaw_deg,U_m,V_m,Heading_deg," +
+    "IAS_m_s,TAS_m_s,AOA_deg,VerticalGForce_g,FuelWeight_kg,FuelVolume_L,OnGround,LandingGear,Tailhook";
+  // A fixed header and validated numbers keep filenames and player text out of spreadsheet cells.
+  return [header, ...track.points.map(p => columns.map(k => p[k] ?? "").join(","))].join("\r\n") + "\r\n";
+}
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const demo = $("demo").textContent.trim();
+const dom = (name, cls, text) => {
+  const node = document.createElement(name);
+  if (cls) node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
+};
+const clamp = (x,lo,hi) => Math.min(hi, Math.max(lo,x));
+let log, track, points, plots, coords, current = 0, flightStart, duration;
+let reading = 0, animation = 0;
+
+function clock(time, tenths = false) {
+  const ticks = Math.round(time * 10);
+  const two = n => String(n).padStart(2, "0");
+  const hours = Math.floor(ticks / 36000);
+  return (hours ? hours + ":" : "") + two(Math.floor(ticks / 600) % 60) + ":" +
+    two(Math.floor(ticks / 10) % 60) + (tenths ? "." + ticks % 10 : "");
+}
+
+function nearest(time) {
+  let lo = 0, hi = points.length - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo+hi)/2);
+    if (points[mid].time < time) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo && time - points[lo-1].time < points[lo].time - time ? lo-1 : lo;
+}
+const fraction = p => (p.time - flightStart) / duration;
+const fixed = (x, decimals) => x == null ? "—" : x.toFixed(decimals);
+
+// Keep extrema inside each time bucket, including short G spikes.
+function trace(key, y) {
+  let result = "", start = true, bucket, min, max;
+  function emit(p) {
+    result += (start ? "M" : "L") + (fraction(p)*900).toFixed(2) + " " + y(p[key]).toFixed(2);
+    start = false;
+  }
+  function flush() {
+    if (!min) return;
+    if (min.time > max.time) [min, max] = [max, min];
+    emit(min);
+    if (max !== min) emit(max);
+    min = max = null;
+  }
+  for (const p of points) {
+    const x = Math.floor(fraction(p)*900);
+    if (x !== bucket || p[key] == null) flush();
+    bucket = x;
+    if (p[key] == null) { start = true; continue; }
+    if (!min || p[key] < min[key]) min = p;
+    if (!max || p[key] >= max[key]) max = p;
+  }
+  flush();
+  return result;
+}
+
+function chart(key, label, unit, color, factor = 1, decimals = 1) {
+  let hi = -Infinity, lo = Infinity;
+  for (const p of points) if (p[key] != null) {
+    hi = Math.max(hi, p[key]);
+    lo = Math.min(lo, p[key]);
+  }
+  if (!Number.isFinite(lo)) return;
+  const y = n => hi === lo ? 50 : 90 - 80*(n-lo)/(hi-lo);
+  const row = dom("div","row");
+  const info = dom("div","info",label);
+  const number = dom("span");
+  const value = dom("strong","value");
+  value.append(number, dom("span","unit",unit));
+  info.append(value);
+  const field = dom("div","plot");
+  field.style.color = color;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 900 100");
+  svg.setAttribute("preserveAspectRatio","none");
+  function path(d, stroke, width) {
+    const node = document.createElementNS(svg.namespaceURI,"path");
+    for (const [k,v] of Object.entries({d, fill:"none", stroke, "stroke-width":width,
+        "stroke-linejoin":"round", "vector-effect":"non-scaling-stroke"})) node.setAttribute(k, v);
+    svg.append(node);
+  }
+  path("M0 10H900M0 50H900M0 90H900", "var(--edge)", 1);
+  path(trace(key,y), "currentColor", 1.8);
+  const hair = dom("span","hair"), dot = dom("span","dot");
+  field.append(svg, hair, dot);
+  const bounds = dom("div","bounds");
+  const scale = n => fixed(n*factor, decimals);
+  bounds.append(dom("span",null,scale(hi)), dom("span",null,scale(lo)));
+  row.append(info, field, bounds);
+  $("charts").append(row);
+  function point(e) {
+    const rect = field.getBoundingClientRect();
+    stop();
+    show(nearest(flightStart + clamp((e.clientX-rect.left)/rect.width,0,1)*duration));
+  }
+  field.onpointerdown = e => { field.setPointerCapture(e.pointerId); point(e); };
+  field.onpointermove = e => { if (field.hasPointerCapture(e.pointerId)) point(e); };
+  plots.push(p => {
+    number.textContent = p[key] == null ? "—" : scale(p[key]);
+    dot.style.left = hair.style.left = fraction(p)*100 + "%";
+    dot.hidden = p[key] == null;
+    if (!dot.hidden) dot.style.top = y(p[key]) + "%";
+  });
+}
+
+function drawCharts() {
+  const metric = $("units").value === "metric";
+  plots = [];
+  $("charts").replaceChildren();
+  chart("altitude", "Altitude MSL", metric ? "m" : "ft", "var(--sky)", metric ? 1 : 1/0.3048, 0);
+  chart("IAS", "IAS · indicated", metric ? "m/s" : "kt", "var(--mint)", metric ? 1 : 3600/1852);
+  chart("TAS", "TAS · true", metric ? "m/s" : "kt", "#61cadf", metric ? 1 : 3600/1852);
+  chart("AOA", "Angle of attack", "°", "var(--amber)");
+  chart("VerticalGForce", "Vertical load", "g", "var(--lilac)", 1, 2);
+  chart("FuelWeight", "Fuel mass", "kg", "#e7d48c", 1, 0);
+  if (!points.some(p => p.FuelWeight != null)) chart("FuelVolume", "Fuel", "L", "#e7d48c", 1, 0);
+  if (plots.length <= 2) {
+    chart("pitch", "Pitch", "°", "var(--amber)");
+    chart("bank", "Bank", "°", "var(--mint)");
+  }
+}
+
+function drawPath() {
+  // Early recordings have only longitude, latitude, altitude and attitude.
+  // Use a local projection for the sketch only. Never put derived U/V in CSV.
+  const native = points.some(p => p.east != null && p.north != null);
+  const origin = points.find(p => p.longitude != null && p.latitude != null);
+  const positions = native ? points : points.map(p => {
+    if (!origin || p.longitude == null || p.latitude == null) return {};
+    const delta = (p.longitude-origin.longitude+540)%360-180;
+    return {
+      east: delta*111320*Math.cos(origin.latitude*Math.PI/180),
+      north: (p.latitude-origin.latitude)*111320
+    };
+  });
+  let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
+  for (const p of positions) {
+    if (p.east == null || p.north == null) continue;
+    left = Math.min(left,p.east); right = Math.max(right,p.east);
+    bottom = Math.min(bottom,p.north); top = Math.max(top,p.north);
+  }
+  const scale = 246 / Math.max(1,right-left,top-bottom);
+  const step = Math.max(1,Math.ceil(points.length/5000));
+  let distance = 0, last;
+  const commands = [];
+  coords = positions.map((p,i) => {
+    if (p.east == null || p.north == null) { last = undefined; return null; }
+    const x = 160 + (p.east-(left+right)/2)*scale;
+    const y = 150 - (p.north-(bottom+top)/2)*scale;
+    if (!last || i%step === 0 || i === points.length-1) {
+      commands.push((last ? "L" : "M") + x + " " + y);
+      if (last) distance += Math.hypot(last.x-x,last.y-y);
+      last = {x,y};
+    }
+    return {x,y,distance};
+  });
+  for (const id of ["path","flown"]) $(id).setAttribute("d",commands.join(""));
+  $("flown").setAttribute("pathLength", Math.max(1,distance));
+  $("flown").style.strokeDasharray = "none";
+  $("mapScale").textContent = !commands.length ? "No coordinates" : scale > 32 ? "Stationary" :
+    (native ? "" : "GPS ≈ ") + Math.round(32/scale) + " m / grid";
+}
+
+function show(index) {
+  current = index;
+  const p = points[index];
+  $("seek").value = Math.round(p.time*1000);
+  $("position").textContent = clock(p.time,true);
+  $("seek").setAttribute("aria-valuetext",clock(p.time,true));
+  for (const draw of plots) draw(p);
+  const xy = coords[index];
+  const heading = p.heading ?? p.yaw;
+  $("hdg").textContent = heading == null ? "—" : "HDG " + String((Math.round(heading)+360)%360).padStart(3,"0") + "°";
+  $("plane").style.display = xy && heading != null ? "" : "none";
+  if (xy) {
+    $("plane").setAttribute("transform","translate("+xy.x+" "+xy.y+") rotate("+(heading ?? 0)+")");
+    $("flown").style.strokeDasharray = xy.distance + " 10000000";
+  }
+  const tags = $("systems");
+  tags.replaceChildren();
+  function tag(label, value, live = false) {
+    const badge = dom("span","tag" + (live ? " live" : ""),label);
+    if (value) badge.append(dom("b",null,value));
+    tags.append(badge);
+  }
+  if (p.OnGround != null) tag(p.OnGround ? "On ground" : "Airborne", null, true);
+  if (p.LandingGear != null) tag("Gear",p.LandingGear ? "Down" : "Up");
+  if (p.Tailhook != null) tag("Hook",p.Tailhook ? "Down" : "Up");
+  if (p.FuelVolume != null) tag("Fuel",p.FuelVolume+" L");
+  if (!tags.childElementCount) tag("MSL",fixed(p.altitude,0)+" m");
+  for (const button of $("events").children) button.classList.toggle("active", Number(button.dataset.index) === index);
+}
+
+function stop() {
+  cancelAnimationFrame(animation);
+  animation = 0;
+  $("play").textContent = "Play";
+}
+
+function selectTrack(index) {
+  stop();
+  track = log.tracks[index];
+  points = track.points;
+  flightStart = points[0].time;
+  duration = Math.max(0.001,points.at(-1).time-flightStart);
+  $("seek").min = Math.round(flightStart*1000);
+  $("seek").max = Math.round(points.at(-1).time*1000);
+  $("play").disabled = points.length < 2;
+  $("end").textContent = clock(points.at(-1).time);
+  $("events").replaceChildren();
+  for (const event of track.events) {
+    const button = dom("button", null, event.landed ? "Touchdown" : "Takeoff");
+    button.append(dom("time",null,clock(points[event.index].time,true)));
+    button.dataset.index = event.index;
+    button.onclick = () => { stop(); show(event.index); };
+    $("events").append(button);
+  }
+  $("note").textContent = points.some(p => instruments.some(key => p[key] != null)) ? "" :
+    "This recording has position and attitude only. Extra instruments require a new flight with a recorder build that supports them.";
+  $("help").textContent = "Click a chart to seek · CSV uses metric units";
+  drawPath();
+  drawCharts();
+  show(log.demo ? nearest(45) : 0);
+}
+
+async function openFlight(file, isDemo = false) {
+  if (!file) return;
+  stop();
+  const job = ++reading;
+  $("status").textContent = "Reading…";
+  try {
+    const result = await parseFlight(file, fraction => {
+      if (job !== reading) throw Error("Cancelled");
+      $("status").textContent = "Reading " + Math.floor(100*fraction) + "%";
+    });
+    if (job !== reading) return;
+    log = result;
+    log.demo = isDemo;
+    $("status").textContent = "";
+    $("kind").textContent = isDemo ? "Demo · Synthetic data" : "Player flight";
+    $("mission").textContent = log.title || "Single-player mission";
+    $("empty").hidden = true;
+    $("review").hidden = false;
+    $("demoButton").hidden = !demo || isDemo;
+    $("aircraft").replaceChildren(...log.tracks.map((t,i) => new Option(t.name+" · "+t.id, i)));
+    selectTrack(0);
+  } catch (error) {
+    if (job === reading) $("status").textContent = error instanceof TypeError ?
+      "Choose an uncompressed UTF-8 .acmi file from the recorder." : error.message;
+  }
+}
+
+$("play").onclick = () => {
+  if (animation) return stop();
+  if (current === points.length-1) show(0);
+  $("play").textContent = "Pause";
+  const start = performance.now(), from = points[current].time;
+  function frame(now) {
+    const t = from + (now-start)/1000;
+    const index = nearest(t);
+    if (index !== current) show(index);
+    if (t >= points.at(-1).time) stop();
+    else animation = requestAnimationFrame(frame);
+  }
+  animation = requestAnimationFrame(frame);
+};
+$("seek").oninput = e => { stop(); show(nearest(Number(e.target.value)/1000)); };
+$("seek").onkeydown = e => {
+  const direction = {ArrowRight:1, ArrowUp:1, ArrowLeft:-1, ArrowDown:-1}[e.key];
+  if (!direction) return;
+  e.preventDefault();
+  stop();
+  show(clamp(current+direction, 0, points.length-1));
+};
+$("units").onchange = () => { drawCharts(); show(current); };
+$("aircraft").onchange = e => selectTrack(Number(e.target.value));
+$("csv").onclick = () => {
+  const url = URL.createObjectURL(new Blob([csv(track)],{type:"text/csv;charset=utf-8"}));
+  const link = dom("a");
+  link.href = url;
+  link.download = "VTOL-VR-" + track.id + "-instruments.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$("choose").onclick = $("open").onclick = () => $("file").click();
+$("file").onchange = e => { openFlight(e.target.files[0]); e.target.value = ""; };
+document.ondragover = e => { e.preventDefault(); document.body.classList.add("drag"); };
+document.ondragleave = () => document.body.classList.remove("drag");
+document.ondrop = e => {
+  e.preventDefault();
+  document.body.classList.remove("drag");
+  openFlight(e.dataTransfer.files[0]);
+};
+function loadDemo() {
+  const bytes = Uint8Array.from(atob(demo), c => c.charCodeAt(0));
+  openFlight(new Blob([bytes]), true);
+}
+$("demoButton").onclick = loadDemo;
+if (demo) loadDemo();
+</script>
+</body>
+</html>

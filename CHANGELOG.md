@@ -5,6 +5,16 @@ version has been published.
 
 ## Unreleased
 
+### Added
+
+- Player aircraft now record available airspeeds, angle of attack, vertical
+  G, fuel volume and mass, ground contact, landing gear and arresting hook.
+- Confirmed takeoffs and landings create Tacview events with the first
+  measured airspeed, angle of attack and fuel at the transition.
+- [Flight review](tools/FlightReview.html) opens existing recorder files
+  offline. It includes a synchronized route, charts, playback, event
+  navigation and metric CSV export.
+
 ### Fixed
 
 - Writers now reserve a unique temporary file before writing. Simultaneous

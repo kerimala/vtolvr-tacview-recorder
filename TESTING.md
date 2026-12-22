@@ -1,5 +1,18 @@
 # Community beta validation
 
+## Unreleased player instruments and flight review
+
+The mod built in Debug and Release against VTOL VR 1.13.4 with warnings
+treated as errors and deployment off. Both configurations passed **251 Core
+and 81 lifecycle tests**. The six standalone parser tests also passed.
+Run `node --test tests/FlightReview.test.cjs` with Node 22 or newer.
+
+The [telemetry checks](docs/FLIGHT_TELEMETRY.md#offline-validation) cover
+the game conversion helpers, the Release writer, a synthetic training
+circuit, historical flight imports and a replay benchmark. The remaining
+[live checks](docs/FLIGHT_TELEMETRY.md#live-validation) need an actual
+mission, cockpit comparison and Tacview playback.
+
 ## Unreleased local checks on 2026-12-22
 
 Debug and Release each passed **237 Core and 62 lifecycle tests**. The net472

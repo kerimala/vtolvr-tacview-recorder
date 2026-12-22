@@ -72,6 +72,24 @@ early exit during terrain export, and multiplayer suppression still need
 broader live coverage. These remain beta validation targets, not claims of
 completed testing. See [TESTING.md](TESTING.md).
 
+## Flight review in the development build
+
+The unreleased build adds indicated and true airspeed, angle of attack,
+vertical G, fuel, ground contact, gear and hook status where available.
+In Tacview, open the event log and select a takeoff or touchdown to review
+your speed, angle of attack and remaining fuel. These instruments require
+a new flight recorded with the development build.
+
+For an offline review, save [FlightReview.html](tools/FlightReview.html)
+to your computer and open it in a browser. Drop a completed recorder
+`.acmi` onto the page. Click a chart to seek, select an event to see the
+first contact change, or use **Save CSV** for a metric spreadsheet export.
+Older recordings still show the route, altitude and attitude. Everything
+stays on your device. The page needs no installation or Tacview license.
+
+See [flight telemetry](docs/FLIGHT_TELEMETRY.md) for units, limitations
+and a reproducible synthetic flight.
+
 ## Recorded data
 
 - Player and AI aircraft

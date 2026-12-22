@@ -10,14 +10,43 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
-        if (args.Length != 1 || string.IsNullOrWhiteSpace(args[0]))
+        bool flight = args.Length == 2 && args[0] == "--flight";
+        bool review = args.Length == 2 && args[0] == "--review";
+        if ((!flight && !review && args.Length != 1) || string.IsNullOrWhiteSpace(args[^1]) ||
+            args[^1].StartsWith("--", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine("Usage: SyntheticAcmi <absolute-output-path>");
+            Console.Error.WriteLine("Usage: SyntheticAcmi [--flight | --review] <absolute-output-path>");
             return 2;
         }
 
-        string outputPath = Path.GetFullPath(args[0]);
+        string outputPath = Path.GetFullPath(args[^1]);
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
+
+        if (flight || review)
+        {
+            string circuit = SyntheticFlight.Generate();
+            Require(circuit.Split("0,Event=TakenOff|100|").Length == 2, "Expected one takeoff.");
+            Require(circuit.Split("0,Event=Landed|100|").Length == 2, "Expected one touchdown.");
+            Require(circuit.Contains("FuelWeight=") && circuit.Contains("VerticalGForce=") &&
+                circuit.Contains("LandingGear=0") && circuit.Contains("AOA="), "Missing instruments.");
+            if (review)
+            {
+                using var template = new StreamReader(typeof(Program).Assembly.GetManifestResourceStream("FlightReview.html"));
+                const string target = "id=\"demo\"></script>";
+                string page = template.ReadToEnd();
+                Require(page.Contains(target), "Missing flight review demo slot.");
+                string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(circuit));
+                File.WriteAllText(outputPath, page.Replace(target, $"id=\"demo\">{encoded}</script>"));
+                Console.WriteLine($"FLIGHT_REVIEW={outputPath}");
+            }
+            else
+            {
+                File.WriteAllText(outputPath, circuit, new UTF8Encoding(true));
+                Console.WriteLine($"SYNTHETIC_FLIGHT={outputPath}");
+            }
+            Console.WriteLine($"BYTES={new FileInfo(outputPath).Length}");
+            return 0;
+        }
 
         string acmi = Generate(out SyntheticEvidence evidence);
         Validate(acmi, evidence);
