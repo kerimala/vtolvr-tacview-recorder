@@ -4,4 +4,6 @@
 *.md text eol=lf
 *.json text eol=lf
 *.yml text eol=lf
+# Keep the embedded aircraft definitions byte-identical to the Windows install.
+tacview/Tacview.VTOLVR.PlayerAircraft.xml text eol=crlf
 *.png binary

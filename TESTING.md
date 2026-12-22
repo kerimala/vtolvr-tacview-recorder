@@ -9,6 +9,12 @@ both writers in 25 batches of 24 simultaneous starts with matching timestamps
 and long mission names. All 600 files finalized and all 25 pre-existing
 temporary files retained their original contents.
 
+For a reproducibility check, compare the Release DLL and PDB from a local
+checkout with the same files built from a clean Git export using the same SDK,
+game assemblies and Mod Loader. Release symbols use mapped paths with Source
+Link disabled so a private checkout does not contribute its absolute source
+path or repository URL. The ZIP and Workshop staging folder exclude symbols.
+
 The installed VTOL VR 1.13.4 Akutan scene contains 35 terrain colliders in
 34 grid platoons under `Platoons/akutan2`. The previous ancestor check matched
 none. The corrected check matched all 35, including the nested `.037` tile.

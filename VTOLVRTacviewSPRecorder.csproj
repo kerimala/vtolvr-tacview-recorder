@@ -14,6 +14,10 @@
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)' == 'Release' ">
     <DebugSymbols>true</DebugSymbols>
+    <!-- A local build may come from a private checkout. Source Link embeds
+         the repository URL, revision and absolute path in the PDB and changes
+         the DLL's debug identifier for identical source trees. -->
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
