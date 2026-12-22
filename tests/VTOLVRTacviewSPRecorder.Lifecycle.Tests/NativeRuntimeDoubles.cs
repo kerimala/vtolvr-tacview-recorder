@@ -114,6 +114,9 @@ namespace VTOLVR.Multiplayer
 public sealed class FlightSceneManager
 {
     public static FlightSceneManager instance;
+    public Actor playerActor;
+    public VehicleMaster playerVehicleMaster;
+    public bool playerHasEjected;
     public event Action OnExitScene;
     public int SubscriberCount => OnExitScene?.GetInvocationList().Length ?? 0;
     public void Exit() => OnExitScene?.Invoke();

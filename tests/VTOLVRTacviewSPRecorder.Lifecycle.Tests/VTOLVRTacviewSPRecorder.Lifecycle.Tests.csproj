@@ -18,5 +18,7 @@
     <!-- Exercise the production coroutine; native boundaries are test doubles. -->
     <Compile Include="..\..\RecorderLifecycle.cs" Link="Runtime\RecorderLifecycle.cs" />
     <Compile Include="..\..\VtolAkutanHierarchy.cs" Link="Runtime\VtolAkutanHierarchy.cs" />
+    <Compile Include="..\..\VtolOwnshipTelemetry.cs" Link="Runtime\VtolOwnshipTelemetry.cs" />
+    <Compile Include="..\..\Core\OwnshipTelemetry.cs" Link="Core\OwnshipTelemetry.cs" />
   </ItemGroup>
 </Project>

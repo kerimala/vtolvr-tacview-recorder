@@ -6,6 +6,7 @@ using Xunit;
 
 namespace VTOLVRTacviewSPRecorder.Lifecycle.Tests;
 
+[Collection("Native VTOL state")]
 public sealed class RecorderLifecycleTests : IDisposable
 {
     private readonly MonoBehaviour _host = new();

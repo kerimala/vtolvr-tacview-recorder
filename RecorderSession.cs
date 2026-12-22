@@ -21,6 +21,7 @@ internal sealed class RecorderSession : IDisposable
     private readonly List<TacviewEntityUpdate> _frameUpdates =
         new List<TacviewEntityUpdate>(128);
     private readonly List<TacviewEvent> _frameEvents = new List<TacviewEvent>(16);
+    private readonly VtolOwnshipTelemetry _instruments = new VtolOwnshipTelemetry();
     private IEnumerator _samplingRoutine;
     private TacviewEntityWriter _writer;
     private EntityRegistry _entityRegistry;
@@ -314,9 +315,15 @@ internal sealed class RecorderSession : IDisposable
                 _transformUpdates,
                 _logSkippedEntityAtCurrentTick);
 
+            OwnshipTelemetry instruments = default;
             for (int index = 0; index < _transformUpdates.Count; index++)
             {
                 EntityTransformUpdate update = _transformUpdates[index];
+                if (update.Entity.IsOwnship && update.Entity.Kind == EntityKind.Aircraft &&
+                    update.Entity.Identity is Actor player)
+                {
+                    instruments = _instruments.Sample(player, update.Entity.ObjectId, now);
+                }
                 _frameUpdates.Add(TacviewEntityUpdate.Upsert(
                     update.Entity.ObjectId,
                     update.Transform,
@@ -330,7 +337,8 @@ internal sealed class RecorderSession : IDisposable
                     _writer.WriteFrame(
                         now - _sessionStartRealtime,
                         _frameUpdates,
-                        _frameEvents);
+                        _frameEvents,
+                        in instruments);
                 }
                 catch (Exception ex)
                 {

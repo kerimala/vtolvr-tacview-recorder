@@ -120,6 +120,8 @@ public sealed class TacviewEntityWriter : IDisposable
     private readonly HashSet<ulong> _frameUpsertObjectIds = new HashSet<ulong>();
     private readonly List<PendingCommit> _pendingCommits = new List<PendingCommit>();
     private readonly StringBuilder _frame = new StringBuilder(4096);
+    private OwnshipTelemetry _lastInstruments;
+    private OwnshipFlightPhase _flightPhase;
     private bool _mapIdConfirmed;
     private bool _disposed;
 
@@ -260,6 +262,16 @@ public sealed class TacviewEntityWriter : IDisposable
         List<TacviewEntityUpdate> updates,
         List<TacviewEvent> events)
     {
+        WriteFrame(relativeTimeSeconds, updates, events, default);
+    }
+
+    // Keep player-only readings out of every AI, projectile and decoy snapshot.
+    internal void WriteFrame(
+        double relativeTimeSeconds,
+        List<TacviewEntityUpdate> updates,
+        List<TacviewEvent> events,
+        in OwnshipTelemetry instruments)
+    {
         ThrowIfDisposed();
 
         if (updates == null)
@@ -282,14 +294,24 @@ public sealed class TacviewEntityWriter : IDisposable
         _frame.Append(relativeTimeSeconds.ToString("0.000", Invariant));
         _frame.Append('\n');
         int contentStart = _frame.Length;
+        bool hasPlayerPose = instruments.ObjectId != 0 &&
+            _frameUpsertObjectIds.Contains(instruments.ObjectId);
 
         for (int index = 0; index < updates.Count; index++)
         {
             TacviewEntityUpdate update = updates[index];
             if (!update.IsDelete)
             {
-                AppendUpsert(update);
+                AppendUpsert(update, in instruments);
             }
+        }
+
+        // Stage contact history alongside the pose. If the write or flush
+        // fails, retrying this frame must still produce the transition.
+        OwnshipFlightPhase nextPhase = _flightPhase;
+        if (hasPlayerPose && nextPhase.TryConfirm(relativeTimeSeconds, in instruments, out OwnshipTelemetry transition))
+        {
+            AppendFlightEvent(in transition);
         }
 
         for (int index = 0; index < events.Count; index++)
@@ -306,15 +328,18 @@ public sealed class TacviewEntityWriter : IDisposable
             }
         }
 
-        if (_frame.Length == contentStart)
+        if (_frame.Length != contentStart)
         {
-            CommitFrame();
-            return;
+            _writer.Write(_frame.ToString());
+            _writer.Flush();
         }
 
-        _writer.Write(_frame.ToString());
-        _writer.Flush();
         CommitFrame();
+        if (hasPlayerPose)
+        {
+            _lastInstruments = instruments;
+            _flightPhase = nextPhase;
+        }
     }
 
     public void Flush()
@@ -427,14 +452,15 @@ public sealed class TacviewEntityWriter : IDisposable
         _writer.WriteLine("0,Comments=Geodetic position from VTOL VR GPS; native U/V are floating-origin-corrected world X/Z meters.");
     }
 
-    private void AppendUpsert(TacviewEntityUpdate update)
+    private void AppendUpsert(TacviewEntityUpdate update, in OwnshipTelemetry instruments)
     {
         EntityMetadata metadata = FilterUnknownRelationships(update.Metadata);
         bool exists = _lastSnapshots.TryGetValue(update.ObjectId, out EntitySnapshot previous);
         bool transformChanged = !exists || !TransformsEquivalent(update.Transform, previous.Transform);
         bool metadataChanged = !exists || !MetadataEquals(metadata, previous.Metadata);
 
-        if (!transformChanged && !metadataChanged)
+        bool playerPose = instruments.ObjectId == update.ObjectId && instruments.ObjectId != 0;
+        if (!transformChanged && !metadataChanged && !playerPose)
         {
             return;
         }
@@ -449,11 +475,23 @@ public sealed class TacviewEntityWriter : IDisposable
         }
 
         AppendMetadata(metadata, exists ? previous.Metadata : null);
+        if (playerPose)
+        {
+            OwnshipTelemetry last = _lastInstruments.ObjectId == update.ObjectId ? _lastInstruments : default;
+            AppendReading("IAS", instruments.IndicatedAirspeed, last.IndicatedAirspeed);
+            AppendReading("TAS", instruments.TrueAirspeed, last.TrueAirspeed);
+            AppendReading("AOA", instruments.AngleOfAttack, last.AngleOfAttack);
+            AppendReading("VerticalGForce", instruments.VerticalG, last.VerticalG);
+            AppendReading("FuelVolume", instruments.FuelLiters, last.FuelLiters);
+            AppendReading("FuelWeight", instruments.FuelKilograms, last.FuelKilograms);
+            AppendSwitch("OnGround", instruments.OnGround, last.OnGround);
+            AppendSwitch("LandingGear", instruments.GearDown, last.GearDown);
+            AppendSwitch("Tailhook", instruments.HookDown, last.HookDown);
+        }
 
         if (!transformChanged && _frame.Length == lineStart + objectId.Length)
         {
-            // Relationship and optional-text clearing semantics are not
-            // documented well enough to emit invented sentinel values.
+            // Unchanged readings and unavailable optional fields add no text.
             _frame.Length = lineStart;
             return;
         }
@@ -462,6 +500,22 @@ public sealed class TacviewEntityWriter : IDisposable
         _pendingCommits.Add(PendingCommit.Upsert(
             update.ObjectId,
             new EntitySnapshot(update.Transform, metadata)));
+    }
+
+    private void AppendReading(string key, double? current, double? previous)
+    {
+        if (current.HasValue && current != previous)
+        {
+            _frame.Append(',').Append(key).Append('=').Append(current.Value.ToString("0.##", Invariant));
+        }
+    }
+
+    private void AppendSwitch(string key, bool? current, bool? previous)
+    {
+        if (current.HasValue && current != previous)
+        {
+            _frame.Append(',').Append(key).Append(current.Value ? "=1" : "=0");
+        }
     }
 
     private EntityMetadata FilterUnknownRelationships(EntityMetadata metadata)
@@ -584,6 +638,28 @@ public sealed class TacviewEntityWriter : IDisposable
         _frame.Append(propertyName);
         _frame.Append('=');
         _frame.Append(value.Value.ToString("X", Invariant));
+    }
+
+    private void AppendFlightEvent(in OwnshipTelemetry edge)
+    {
+        bool landing = edge.OnGround.Value;
+        _frame.Append(landing ? "0,Event=Landed|" : "0,Event=TakenOff|");
+        _frame.Append(edge.ObjectId.ToString("X", Invariant));
+        _frame.Append(landing ? "|Touchdown" : "|Takeoff");
+        if (edge.IndicatedAirspeed.HasValue)
+        {
+            double knots = edge.IndicatedAirspeed.Value * 3600.0 / 1852.0;
+            _frame.Append(" / IAS ").Append(knots.ToString("0", Invariant)).Append(" kt");
+        }
+        if (edge.AngleOfAttack.HasValue)
+        {
+            _frame.Append(" / AOA ").Append(edge.AngleOfAttack.Value.ToString("0.0", Invariant)).Append(" deg");
+        }
+        if (edge.FuelKilograms.HasValue)
+        {
+            _frame.Append(" / Fuel ").Append(edge.FuelKilograms.Value.ToString("0", Invariant)).Append(" kg");
+        }
+        _frame.Append('\n');
     }
 
     private void AppendEvent(TacviewEvent frameEvent)
