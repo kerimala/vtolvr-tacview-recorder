@@ -1,10 +1,16 @@
 global using static VTOLVRTacviewSPRecorder.Main.Logger;
 using System.Collections;
 
-// These doubles model only the native members used by RecorderLifecycle.
+// These doubles model only the native members used by the linked production files.
 // They do not load Unity, proprietary assemblies, VTOLAPI, or write ACMI files.
 namespace UnityEngine
 {
+    public sealed class Transform
+    {
+        public string name;
+        public Transform parent;
+    }
+
     public static class Time
     {
         public static double realtimeSinceStartupAsDouble;

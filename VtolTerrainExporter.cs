@@ -209,9 +209,9 @@ internal sealed class VtolTerrainExporter : IDisposable
 
             string fingerprint = TacviewTerrainId.ComputeFingerprint(fingerprintInput);
 
-            mapId = TacviewTerrainId.BuildVersioned(mapIdentity, fingerprint);
+            string terrainId = TacviewTerrainId.BuildVersioned(mapIdentity, fingerprint);
             var definition = new TacviewTerrainDefinition(
-                mapId,
+                terrainId,
                 source.ExportWidth,
                 source.ExportHeight,
                 bottomLeft,
@@ -237,6 +237,7 @@ internal sealed class VtolTerrainExporter : IDisposable
                 source,
                 new TacviewTerrainCache(terrainDirectory),
                 definition);
+            mapId = exporter.MapId;
             return true;
         }
         catch (Exception ex)
@@ -284,13 +285,18 @@ internal sealed class VtolTerrainExporter : IDisposable
         _disposed = true;
         IEnumerator routine = _routine;
         _routine = null;
-        if (routine != null)
+        try
         {
-            _coroutineHost.StopCoroutine(routine);
+            if (routine != null)
+            {
+                _coroutineHost.StopCoroutine(routine);
+            }
         }
-
-        // A mission that ends during the Akutan background build abandons it.
-        (_source as VtolMeshTerrainSource)?.CancelRasterBuild();
+        finally
+        {
+            // A destroyed coroutine host must not leave the mesh build running.
+            (_source as VtolMeshTerrainSource)?.CancelRasterBuild();
+        }
     }
 
     private IEnumerator ExportRoutine()
@@ -437,8 +443,8 @@ internal sealed class VtolTerrainExporter : IDisposable
                 yield break;
             }
 
-            // The Akutan raster is an immutable snapshot resolved before MapId
-            // preparation, so its 35-mesh live check only needs to run at the
+            // The worker has resolved an immutable Akutan raster. Its
+            // 35-mesh live check only needs to run at the
             // start and end of the export, not on every one of its 508 rows.
             bool checkAvailability = meshTerrainSource == null ||
                 row == 0 ||
@@ -466,9 +472,8 @@ internal sealed class VtolTerrainExporter : IDisposable
                 float altitude;
                 try
                 {
-                    // Akutan was fully resolved before MapId preparation. Use
-                    // the exact same immutable lattice here; generated and
-                    // Unity Terrain sources retain their public API sampling.
+                    // Copy the worker's lattice directly. Generated and Unity
+                    // Terrain sources still use their public sampling APIs.
                     altitude = meshTerrainSource != null
                         ? meshTerrainSource.SampleResolvedRasterAltitude(row, column)
                         : _source.SampleAltitude(globalX, globalZ);

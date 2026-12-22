@@ -53,12 +53,12 @@ internal static class VtolTerrainSourceFactory
 {
     // Mesh terrain needs a bounded, full pre-header geometry snapshot. Keep the
     // successful snapshot for the same map manager so lifecycle readiness and
-    // TryPrepare do not build the same index twice on Unity's main thread.
+    // TryPrepare do not copy the same vertices twice on Unity's main thread.
     private static VTMapManager _cachedMeshMapManager;
     private static VtolMeshTerrainSource _cachedMeshSource;
     private static string _cachedMeshReadinessFingerprint;
-    // A failed Akutan geometry preparation can be expensive: it snapshots and
-    // indexes over one million triangles on Unity's main thread.  Readiness
+    // A failed Akutan geometry preparation can be expensive: it snapshots
+    // over one million triangles on Unity's main thread. Readiness
     // can legitimately change while GridPlatoon is starting, so do not cache
     // an incomplete family.  Once the complete reviewed family is stable,
     // however, memoize a failure against its cheap structural fingerprint and
@@ -622,7 +622,7 @@ internal sealed class VtolStaticTerrainSource : IVtolTerrainSource
 /// Snapshot source for the built-in Akutan mesh terrain.  The game scene uses
 /// no Unity Terrain/TerrainData there; instead it loads read-only, non-convex
 /// MeshCollider surfaces named multiRes_terrain.* under the authored
-/// akutan2/Platoons hierarchy.  This adapter intentionally accepts only that
+/// Platoons/akutan2 hierarchy.  This adapter intentionally accepts only that
 /// verified family and never performs a global Physics query or samples
 /// unrelated scene geometry.
 /// </summary>
@@ -670,8 +670,6 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
         new VerifiedMeshDefinition("multiRes_terrain.052", "akutan2Colored_35", 16641, 98304)
     };
 
-    private const string TerrainRootName = "akutan2";
-    private const string TerrainContainerName = "Platoons";
     private const string AkutanMapId = "map_akutan";
     private const float GridPlatoonPositionToleranceMeters = 0.05f;
     private const int MaximumMeshExportDimension =
@@ -1512,40 +1510,21 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
         }
 
         Mesh mesh = collider.sharedMesh;
-        if (mesh == null || !HasVerifiedTerrainAncestors(collider.transform))
+        if (mesh == null)
         {
             return false;
         }
 
+        string objectName = collider.gameObject.name;
         for (int index = 0; index < VerifiedAkutanMeshes.Length; index++)
         {
             VerifiedMeshDefinition candidate = VerifiedAkutanMeshes[index];
-            if (string.Equals(collider.gameObject.name, candidate.ObjectName, StringComparison.Ordinal) &&
-                string.Equals(mesh.name, candidate.MeshName, StringComparison.Ordinal))
+            if (string.Equals(objectName, candidate.ObjectName, StringComparison.Ordinal) &&
+                string.Equals(mesh.name, candidate.MeshName, StringComparison.Ordinal) &&
+                VtolAkutanHierarchy.Matches(collider.transform))
             {
                 definitionIndex = index;
                 definition = candidate;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasVerifiedTerrainAncestors(Transform transform)
-    {
-        bool foundPlatoons = false;
-        for (Transform current = transform; current != null; current = current.parent)
-        {
-            if (string.Equals(current.name, TerrainContainerName, StringComparison.Ordinal))
-            {
-                foundPlatoons = true;
-                continue;
-            }
-
-            if (foundPlatoons &&
-                string.Equals(current.name, TerrainRootName, StringComparison.Ordinal))
-            {
                 return true;
             }
         }
@@ -1677,6 +1656,7 @@ internal sealed class VtolMeshTerrainSource : IVtolTerrainSource
                     Mesh.subMeshCount != _subMeshCount ||
                     !Collider.gameObject.scene.IsValid() || !Collider.gameObject.scene.isLoaded ||
                     !IsRuntimeSelected || Collider.GetComponentInParent<LODGroup>() != null ||
+                    !VtolAkutanHierarchy.Matches(Collider.transform) ||
                     !TryGetTriangleIndexCount(Mesh, out int triangleIndexCount) ||
                     triangleIndexCount != _triangleIndexCount ||
                     !TryGetOnlyGridPlatoon(Collider.transform, out GridPlatoon currentGridPlatoon) ||

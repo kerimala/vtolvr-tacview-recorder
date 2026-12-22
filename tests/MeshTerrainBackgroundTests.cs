@@ -80,7 +80,7 @@ public sealed class MeshTerrainBackgroundTests
         // A vertex moved by one float ULP, or a re-ordered index, changes it.
         Assert.NotEqual(Hash(10.0f, 7), Hash(10.000001f, 7));
         Assert.NotEqual(Hash(10.0f, 7), Hash(10.0f, 8));
-        Assert.Equal(new TacviewGeometryHash().Value, 14695981039346656037UL);
+        Assert.Equal(14695981039346656037UL, new TacviewGeometryHash().Value);
     }
 
     [Fact]

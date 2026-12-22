@@ -1,5 +1,21 @@
 # Community beta validation
 
+## Unreleased local checks on 2026-12-22
+
+The installed VTOL VR 1.13.4 Akutan scene contains 35 terrain colliders in
+34 grid platoons under `Platoons/akutan2`. The previous ancestor check matched
+none. The corrected check matched all 35, including the nested `.037` tile.
+An offline check used the installed meshes in memory, applied the game's
+`GridPlatoon.Start` placement using `spawnInGrid` and the 500 m tile size,
+then ran the production layout prediction, worker and height quantization.
+For each of four simulated origin offsets, 1,146,879 triangles yielded all
+258,064 samples of the 508 × 508 raster. Using serialized transforms alone
+before grid placement produced overlaps and was correctly rejected.
+
+This checks scene structure and raster math. A live flight is still needed
+to check runtime object availability, GPS alignment, startup latency and
+playback in Tacview. No game assets are bundled with the tests.
+
 ## 0.5.2-beta.1 native lifecycle
 
 The recorder uses native Unity/VTOL VR state plus the flight-scene manager's
@@ -11,9 +27,9 @@ startup. Target Practice still produced a finalized 1617.373-second ACMI with
 24,167 monotonic frames, 201 objects, valid object references and a verified
 terrain cache. The recorder logged no warnings or errors.
 
-Automated checks: **201 Core tests and 45 lifecycle tests pass in both Debug
-and Release (246 per configuration)**. Both net472 mod builds have zero warnings
-and errors. Run both projects; the Core suite alone does not test mission startup:
+At release, **201 Core tests and 45 lifecycle tests passed in both Debug
+and Release (246 per configuration)**. Both net472 mod builds had zero warnings
+and errors. Run both projects to include the mission startup tests.
 
 ```powershell
 dotnet test tests\VTOLVRTacviewSPRecorder.Core.Tests\VTOLVRTacviewSPRecorder.Core.Tests.csproj -c Release
@@ -152,10 +168,10 @@ unambiguous selected terrain surface should name the
 `verified Akutan multi-resolution MeshCollider heightfield` rather than
 failing because `VTMapGenerator` has no `hmBdt`:
 
-Akutan snapshotting, indexing, and full 508 x 508 topology resolution are
-currently synchronous on Unity's main thread. Measure and preserve the startup
-pause when evaluating this beta; automated build success is not
-runtime performance evidence.
+In the unreleased build, measure `mainThreadSnapshotMs` and `workerMs`
+separately on a cache miss. The snapshot still runs on Unity's main thread.
+Indexing and 508 × 508 topology resolution run in the background. On a cache
+hit, check that the worker build is skipped.
 
 ```text
 Tacview terrain source prepared: <source> (<width>x<height>, MapId 'VTOLVR.<map>.<fingerprint>').

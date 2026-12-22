@@ -100,14 +100,13 @@ The recorder does not put terrain in the ACMI file. After VTOL VR reports
 `scenarioReady`, it reads the active generated gameplay heightfield where one
 exists. A secondary static path supports authoritative Unity
 `Terrain`/`TerrainData` tiles. Akutan has neither of those game objects, so the
-candidate instead accepts only its verified `akutan2/Platoons`
+candidate instead accepts only its verified `Platoons/akutan2`
 `multiRes_terrain.*` non-convex MeshColliders whose readable `akutan2Colored_*`
 shared mesh is also the paired MeshFilter/renderer mesh. It snapshots selected
 runtime mesh vertices on Unity's main thread, applies the real transforms, then
 converts world positions through VTOL global/GPS helpers before interpolating a
-pure heightfield index. Where Unity provides an `LODGroup`, it must expose one
-selected level; hierarchy nesting alone is not treated as an LOD contract.
-Actual overlapping levels, vertical faces, foreign meshes, and ambiguous
+pure heightfield index. The stock tiles have no `LODGroup`. A tile under an
+unverified `LODGroup`, overlapping levels, vertical faces, foreign meshes, and ambiguous
 surfaces fail closed. On the exact reviewed Akutan lattice only, each uncovered
 four-neighbour component must touch an outer raster edge and is then emitted as
 0 m MSL ocean; an enclosed uncovered component fails closed. Diagonal contact

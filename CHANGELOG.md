@@ -23,11 +23,12 @@ version has been published.
   of every 2 s (team/designation events still update it immediately), and the
   sampling loop no longer allocates a closure per tick.
 - Event handlers on destroyed actors are released at removal.
-- Akutan no longer freezes the game at mission start while its terrain is
-  prepared. The terrain MapId now comes from the verified mesh family, so
-  recording starts immediately; the heightfield is indexed and resolved on a
-  worker thread during the mission, and only when its cache is not already
-  current. The ~140 MB triangle grid is released as soon as it is resolved.
+- Fixed Akutan terrain discovery. The previous hierarchy check looked for
+  the two parent objects in reverse order and rejected all 35 stock tiles.
+- Akutan still needs a mesh snapshot on Unity's main thread. On a cache miss
+  the recorder now builds the index and resolves the heightfield on a worker
+  while the flight is being recorded. The provisional terrain ID becomes
+  active only after the local files have been verified.
 - Terrain MapIds no longer depend on the floating-origin offset (generated
   maps) or on map-file modification times. Existing terrain caches get a new ID
   once, so each map is exported one more time; old files remain for old
