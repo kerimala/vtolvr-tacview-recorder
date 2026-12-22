@@ -28,16 +28,25 @@ Keep the thumbnail, visibility, Client Side tag and empty Required Items list.
 | Beta visibility | `Public` community beta. |
 | Public visibility | Published; anonymous page access verified. |
 
-## Workshop description (text-only update for 0.5.2-beta.1)
+## Workshop description
+
+The 2026-12-22 text update added the first-flight instructions and recording
+location above the existing feature list. Both sections were visible to
+signed-out visitors on the English and German storefronts. Steam retained the
+existing item, content and preview IDs. The mod is still 0.5.2-beta.1.
 
 ```text
-[h1]How to record your first flight[/h1]
+[h1]Tacview Singleplayer Recorder — 0.5.2-beta.1 Community Beta[/h1]
+
+Records supported VTOL VR single-player missions as Tacview ACMI 2.2 files for post-flight review.
+
+[h2]How to record your first flight[/h2]
 [b]Recording is automatic in single-player.[/b] No record button, hotkey or replay conversion. You can leave Tacview closed while you fly.
 
 [olist]
 [*]Install [url=https://store.steampowered.com/app/3018410/VTOL_VR_Mod_Loader/]VTOL VR Mod Loader[/url] on the same drive as VTOL VR. Click [b]Subscribe[/b] on this page and wait for Steam to finish downloading.
 [*]Open [b]VTOL VR Mod Loader[/b] in your Steam library. Click [b]Refresh[/b] and enable [b]Load on Start[/b] (rocket icon) next to [b]Tacview Singleplayer Recorder[/b].
-[*]Click [b]Play in the Mod Loader[/b]. Fly a single-player mission such as [b]Target Practice[/b], then leave the mission normally to save the flight.
+[*]Click [b]Play[/b] in the Mod Loader. Fly a single-player mission such as [b]Target Practice[/b], then leave the mission normally to save the flight.
 [*]Press [b]Win + R[/b], type [b]shell:Personal[/b] and press Enter. In Documents, open [b]Tacview → VTOL VR[/b].
 [*]Start [url=https://www.tacview.net/download/latest/en/]Tacview 1.9.5 or newer[/url]. Choose [b]File → Open[/b], select the newest [b].acmi[/b] in that folder and press Play. The free Starter edition works for personal playback.
 [/olist]
@@ -45,18 +54,41 @@ Keep the thumbnail, visibility, Client Side tag and empty Required Items list.
 [h2]Where is my recording?[/h2]
 [b]Documents\Tacview\VTOL VR[/b] (your Documents folder may be in OneDrive).
 [list]
-[*]An [b].acmi.tmp[/b] is normal during flight. Return to the menu before closing VTOL VR. If the file remains, keep it and check the [url=https://github.com/kerimala/vtolvr-tacview-recorder/blob/main/SUPPORT.md]support guide[/url].
-[*]No file? Launch through the Mod Loader with only one recorder copy enabled. Multiplayer and co-op are skipped.
+[*]An [b].acmi.tmp[/b] is normal during flight. Return to the menu before closing VTOL VR. If the file remains, keep it and check Player.log for recorder errors.
+[*]No file? Launch through the Mod Loader with only one recorder copy enabled. Multiplayer and co-op are skipped. [url=https://github.com/kerimala/vtolvr-tacview-recorder#how-to-record-your-first-flight]See the full guide and troubleshooting tips[/url].
 [*]Missing terrain or wrong aircraft labels? Restart Tacview after the first flight on a map and keep Auto Terrain Switch enabled.
 [/list]
 
-[h2]Tacview Singleplayer Recorder • 0.5.2-beta.1[/h2]
-Records aircraft, weapons, ground and sea units, flares, chaff and sampled cannon fire. Terrain elevation is generated locally without game textures. Models are approximations, gun samples are partial and Akutan terrain is experimental.
+[h2]Features[/h2]
+[list]
+[*]Aircraft, weapons, ground/sea units, mission context, flares, and chaff
+[*]Local Tacview terrain companion with matching MapId switching
+[*]Experimental Akutan Campaign terrain path; broader live validation is still requested
+[*]Reviewed aircraft and stock Carrier/Escort Cruiser visual proxy shapes
+[*]Automatic Tacview labels for all six flyable aircraft, including the EF-24G/F-4 label fix
+[*]Live `Projectile+Bullet` samples from real VTOL VR Bullet instances for observed cannon fire
+[/list]
 
-This version works without VTOLAPI. Keep it enabled if other mods need it.
+[h2]Requirements[/h2]
+[list]
+[*]VTOL VR Mod Loader
+[*]Tacview 1.9.5 or newer
+[/list]
+
+[h2]Important[/h2]
+[list]
+[*]Single-player only. Multiplayer sessions are intentionally not recorded.
+[*]0.5.2 detects missions natively and no longer requires VTOLAPI. Other mods may still need it.
+[*]Terrain is a locally generated heightfield, not VTOL VR textures or game assets.
+[*]Aircraft and ship shapes are visual proxies.
+[*]After updating, load the mod once and restart Tacview to activate aircraft labels. Existing recordings also benefit.
+[*]0.5.2 finalized a Target Practice recording on VTOL VR 1.13.4m1 despite a VTOLAPI startup error. Carrier Landing Practice on Akutan remains a live test target.
+[*]Gun bullets follow the real pooled Bullet transform until its lifecycle teardown; they are not an exact round count, hit log, or ballistic replay.
+[*]After a newly generated terrain cache, restart Tacview before opening the finalized ACMI and keep Auto Terrain Switch enabled.
+[/list]
 
 [h2]Beta feedback[/h2]
-[url=https://github.com/kerimala/vtolvr-tacview-recorder/issues/new?template=bug_report.yml]Report a bug[/url] or [url=https://github.com/kerimala/vtolvr-tacview-recorder/issues/new?template=feature_request.yml]suggest a feature[/url]. Include versions and the mission name. Remove private details from logs and screenshots. Never share game assets, generated terrain files or other players' data.
+Please use the [url=https://github.com/kerimala/vtolvr-tacview-recorder/issues/new?template=bug_report.yml]bug report form[/url] or [url=https://github.com/kerimala/vtolvr-tacview-recorder/issues/new?template=feature_request.yml]feature request form[/url]. Include the recorder, VTOL VR, Mod Loader, and Tacview versions; mission/map; reproduction or use case; and sanitized Player.log, finalized ACMI, and Tacview screenshot evidence where applicable. Read the [url=https://github.com/kerimala/vtolvr-tacview-recorder/blob/main/SUPPORT.md]support and privacy guide[/url] first. Do not attach generated terrain RAW/XML files, extracted game assets, keys, credentials, or recordings containing other players' data.
 ```
 
 ## Future updates
