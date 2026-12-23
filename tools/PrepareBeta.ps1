@@ -1,4 +1,4 @@
-# Creates local test, Workshop-staging, and ZIP artifacts. Never deploys or uploads.
+# Creates local mod packages, an offline viewer and a synthetic flight.
 [CmdletBinding()]
 param()
 
@@ -40,7 +40,9 @@ $testRoot = Join-Path $betaRoot 'test-package\VTOLVRTacviewSPRecorder'
 $workshopRoot = Join-Path $betaRoot 'workshop-staging\VTOLVRTacviewSPRecorder'
 $releaseRoot = Join-Path $betaRoot 'release'
 $zipPath = Join-Path $releaseRoot "Tacview-Singleplayer-Recorder-$betaVersion.zip"
-foreach ($path in @($testRoot, $workshopRoot, $releaseRoot, $zipPath)) { Assert-ArtifactPath $path }
+$viewerPath = Join-Path $releaseRoot 'FlightReview.html'
+$flightPath = Join-Path $releaseRoot 'VTOL-VR-Training-Circuit.acmi'
+foreach ($path in @($testRoot, $workshopRoot, $releaseRoot, $zipPath, $viewerPath, $flightPath)) { Assert-ArtifactPath $path }
 
 $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue
 $dotnetPath = if ($dotnetCommand) { $dotnetCommand.Source } else { Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
@@ -70,6 +72,21 @@ if ($fileVersion.ProductVersion -ne $betaVersion -or $fileVersion.FileVersion -n
 }
 
 New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
+# Both downloads come from the deterministic generator. Never select a
+# recording from the user's flight folder when preparing a public release.
+$generator = Join-Path $repositoryRoot 'tools\SyntheticAcmi\SyntheticAcmi.csproj'
+& $dotnetPath run --project $generator -c Release -- --flight $flightPath
+if ($LASTEXITCODE -ne 0) { throw 'Synthetic flight generation failed.' }
+& $dotnetPath run --project $generator -c Release --no-build -- --review $viewerPath
+if ($LASTEXITCODE -ne 0) { throw 'Offline viewer generation failed.' }
+$flight = [IO.File]::ReadAllText($flightPath)
+$viewer = [IO.File]::ReadAllText($viewerPath)
+$encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($flight))
+if (!$flight.Contains('0,Title=Synthetic training circuit') -or
+    !$viewer.Contains('id="demo">' + $encoded + '</script>')) {
+    throw 'The viewer must contain the same synthetic flight as the standalone download.'
+}
+
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $stream = [IO.File]::Open($zipPath, [IO.FileMode]::Create, [IO.FileAccess]::Write)
@@ -84,10 +101,16 @@ try {
 finally { $archive.Dispose(); $stream.Dispose() }
 
 $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$viewerHash = (Get-FileHash -LiteralPath $viewerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$flightHash = (Get-FileHash -LiteralPath $flightPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $checksumPath = Join-Path $releaseRoot 'SHA256SUMS.txt'
 Assert-ArtifactPath $checksumPath
-@("$zipHash  $([IO.Path]::GetFileName($zipPath))", "$dllHash  VTOLVRTacviewSPRecorder/$dllName") |
-    Set-Content -LiteralPath $checksumPath -Encoding ASCII
+@(
+    "$zipHash  $([IO.Path]::GetFileName($zipPath))"
+    "$dllHash  VTOLVRTacviewSPRecorder/$dllName"
+    "$viewerHash  $([IO.Path]::GetFileName($viewerPath))"
+    "$flightHash  $([IO.Path]::GetFileName($flightPath))"
+) | Set-Content -LiteralPath $checksumPath -Encoding ASCII
 Write-Output "Prepared local beta $betaVersion (not deployed or published)."
 Write-Output "ZIP: $zipPath"
 Write-Output "Workshop staging: $workshopRoot"

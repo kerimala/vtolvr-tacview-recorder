@@ -1,6 +1,6 @@
 # Community beta validation
 
-## Unreleased player instruments and flight review
+## 0.6.0-beta.1 player instruments and flight review
 
 The mod built in Debug and Release against VTOL VR 1.13.4 with warnings
 treated as errors and deployment off. Both configurations passed **251 Core
@@ -13,7 +13,7 @@ circuit, historical flight imports and a replay benchmark. The remaining
 [live checks](docs/FLIGHT_TELEMETRY.md#live-validation) need an actual
 mission, cockpit comparison and Tacview playback.
 
-## Unreleased local checks on 2026-12-22
+## 0.6.0 preparation on 2026-12-22
 
 Debug and Release each passed **237 Core and 62 lifecycle tests**. The net472
 mod built in both configurations with warnings treated as errors and deployment

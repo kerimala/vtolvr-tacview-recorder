@@ -3,7 +3,7 @@
 This file records intended community-visible changes. It does not mean that a
 version has been published.
 
-## Unreleased
+## Community beta — 0.6.0-beta.1 (2026-12-23)
 
 ### Added
 

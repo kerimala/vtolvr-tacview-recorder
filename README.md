@@ -33,7 +33,7 @@ in OneDrive. The filename includes the UTC start time and mission name.
 - **Only an `.acmi.tmp` file?** This is normal during flight. Leave the mission
   before closing the game. If the file remains, keep it and check the log.
 - **No folder or file?** Check that one copy is enabled, start the game through
-  the Mod Loader and try Target Practice. Version 0.5.2 works without VTOLAPI.
+  the Mod Loader and try Target Practice. Version 0.5.2 and later work without VTOLAPI.
   Search [Player.log](SUPPORT.md#evidence-checklist) for `Recorder session started`
   to find the exact output path. Redact personal paths before sharing logs.
 - **Wrong terrain or aircraft labels?** Restart Tacview after the first flight
@@ -49,11 +49,13 @@ Open the Mod Loader and continue from step 3. Keep only one copy enabled.
 
 ## Status
 
-**0.5.2-beta.1 — community beta.** Mission recording now uses native
-Unity/VTOL VR state and no longer depends on VTOLAPI initialization. See the
-[release notes](docs/RELEASE_NOTES_0.5.2_BETA.md).
+**0.6.0-beta.1 — community beta.** New flights can include player instruments
+and confirmed takeoffs and landings. The optional [offline viewer](#flight-review)
+also works with earlier recorder files. See the [release notes](docs/RELEASE_NOTES_0.6.0_BETA.md).
+This beta passed offline tests. Cockpit comparisons, a fresh VR flight and
+Tacview playback with this build are still pending.
 
-Target Practice on VTOL VR v1.13.4m1 produced a finalized 26-minute, 57-second
+With 0.5.2, Target Practice on VTOL VR v1.13.4m1 produced a finalized 26-minute, 57-second
 recording on 2026-11-07 even though VTOLAPI threw during initialization.
 
 A fresh Target Practice flight on VTOL VR v1.12.6m1 was checked on
@@ -72,17 +74,18 @@ early exit during terrain export, and multiplayer suppression still need
 broader live coverage. These remain beta validation targets, not claims of
 completed testing. See [TESTING.md](TESTING.md).
 
-## Flight review in the development build
+## Flight review
 
-The unreleased build adds indicated and true airspeed, angle of attack,
+Version 0.6.0 adds indicated and true airspeed, angle of attack,
 vertical G, fuel, ground contact, gear and hook status where available.
 In Tacview, open the event log and select a takeoff or touchdown to review
 your speed, angle of attack and remaining fuel. These instruments require
-a new flight recorded with the development build.
+a new flight recorded with 0.6.0 or later.
 
-For an offline review, save [FlightReview.html](tools/FlightReview.html)
-to your computer and open it in a browser. Drop a completed recorder
-`.acmi` onto the page. Click a chart to seek, select an event to see the
+For an offline review, [download FlightReview.html](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.6.0-beta.1/FlightReview.html)
+and open the saved file in your browser. The demo is a synthetic training
+circuit. Drop your completed `.acmi` onto the page to replace it with your
+own flight. Click a chart to seek, select an event to see the
 first contact change, or use **Save CSV** for a metric spreadsheet export.
 Older recordings still show the route, altitude and attitude. Everything
 stays on your device. The page needs no installation or Tacview license.
@@ -93,6 +96,8 @@ and a reproducible synthetic flight.
 ## Recorded data
 
 - Player and AI aircraft
+- Available player instruments, fuel, ground contact, gear and hook status
+- Confirmed player takeoffs and landings
 - Missiles, bombs, and rockets
 - Ground and sea units
 - Airbases, bullseyes, and mission information
@@ -232,8 +237,9 @@ staging, and checksums after running both test suites:
 .\tools\PrepareBeta.ps1
 ```
 
-The outputs are under `artifacts\beta\0.5.2-beta.1\`. The script checks the
-manifest/DLL versions and staging contents, and neither installs nor uploads.
+The outputs are under `artifacts\beta\0.6.0-beta.1\`. The script checks the
+manifest and DLL versions, validates the staging contents and builds the
+standalone viewer and synthetic ACMI separately from the mod. It runs locally.
 
 For a future Workshop upload, a separate PDB-free staging folder can be built
 without changing the local installation:
@@ -300,7 +306,7 @@ code and artwork. The owner-approved Candidate D is finalized at
 only the approved artwork is included in the public repository.
 The publication process and draft community materials are in
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [CHANGELOG.md](CHANGELOG.md),
-[docs/RELEASE_NOTES_0.5.2_BETA.md](docs/RELEASE_NOTES_0.5.2_BETA.md),
+[docs/RELEASE_NOTES_0.6.0_BETA.md](docs/RELEASE_NOTES_0.6.0_BETA.md),
 and [docs/WORKSHOP_LISTING_DRAFT.md](docs/WORKSHOP_LISTING_DRAFT.md). Publication uses a clean initial Git history. No third-party endorsement is claimed.
 
 Community feedback is triaged through the [GitHub issue

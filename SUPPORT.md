@@ -23,6 +23,8 @@ launching VTOL VR again. You can paste this path into **Win + R** on Windows.
 | `Recorder session started` or `Recorder session stopped` | The log shows the output path. Documents may be redirected to OneDrive. If you restarted the mission, check for a separate file for each attempt. |
 | Only `.acmi.tmp` | This is the working file during flight. If it remains after returning to the menu, keep the original and look for `incomplete ACMI`, `session faulted` or `Failed to finalize`. Check free space and write access to Documents. |
 | Flight plays but terrain or labels look wrong | Restart Tacview and reopen the recording. Check [terrain setup](README.md#tacview-setup). A warning about a missing `MapId` alone does not mean the flight was lost. |
+| Flight review shows a demo | Drop the completed `.acmi` onto the [offline viewer](README.md#flight-review) or choose **Open ACMI**. |
+| Missing speed, fuel or G readings | Check that 0.6.0 or newer recorded this flight. Older files retain their original data. Some aircraft provide only a subset of instruments. |
 
 This project has no automatic feedback upload or telemetry channel. Redact
 personal paths, including those in the recorder's own log messages.
@@ -69,12 +71,11 @@ boundaries.
 
 ## Before reporting a known limitation
 
-Please read the [beta release notes](docs/RELEASE_NOTES_0.5.2_BETA.md),
+Please read the [beta release notes](docs/RELEASE_NOTES_0.6.0_BETA.md),
 especially the notes about local heightfield terrain, visual proxy shapes,
 sampled pooled gun bullets, Tacview restart/Auto Terrain Switch, and
 single-player scope.
 
-The older 0.5.1-beta.1 requires VTOLAPI. The 0.5.2 beta
-removes that dependency to address missing recording startup when VTOLAPI fails
-to initialize. Include the exact recorder version in reports. Target Practice
-passed a recording smoke test.
+The older 0.5.1-beta.1 requires VTOLAPI. Version 0.5.2 removed that dependency.
+Include the exact recorder version in reports. The previous Target Practice
+smoke test used 0.5.2. Feedback from new flights with 0.6.0 is welcome.

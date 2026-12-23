@@ -1,6 +1,6 @@
 # Player instruments and flight review
 
-These features are in the development build. The
+These features are available in 0.6.0-beta.1. The
 [community feedback thread](https://www.reddit.com/r/vtolvr/comments/1vltcf1/wip_would_anyone_use_a_modern_tacview_recorder/)
 asked for more flight data for debriefing. The recorder now samples the
 current player's aircraft in single-player missions. Recording still starts
@@ -13,7 +13,7 @@ in the event log. The message includes the available IAS in knots, angle of
 attack in degrees and fuel mass in kilograms. Instrument displays depend
 on the [Tacview edition](https://www.tacview.net/features/standard/).
 
-To review a flight in a browser, download [FlightReview.html](../tools/FlightReview.html),
+To review a flight in a browser, download [FlightReview.html](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.6.0-beta.1/FlightReview.html),
 open the saved file and drop a completed `.acmi` onto it. Use the aircraft
 selector after a respawn, drag across a chart, or focus the time slider
 and press the arrow keys to step one recorded sample at a time. The

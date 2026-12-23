@@ -16,13 +16,13 @@ Keep the thumbnail, visibility, Client Side tag and empty Required Items list.
 | Field | Release value |
 | --- | --- |
 | Title | `Tacview Singleplayer Recorder` |
-| Upload folder | `artifacts\beta\0.5.2-beta.1\workshop-staging\VTOLVRTacviewSPRecorder` |
+| Upload folder | `artifacts\beta\0.6.0-beta.1\workshop-staging\VTOLVRTacviewSPRecorder` |
 | Contents | Exactly `VTOLVRTacviewSPRecorder.dll`; no PDB, private `item.json`, game assembly, Tacview model, generated terrain, or recording. |
 | DLL name | `VTOLVRTacviewSPRecorder.dll` |
 | Allow Load On Start | `true` |
 | Show On Main Menu | `true` |
 | Tag | `Client Side` only. Do **not** select `Multiplayer Compatible` or `Host Enforced`. |
-| Dependency | None for 0.5.2. |
+| Dependency | None for 0.6.0. |
 | Thumbnail | **Owner-approved Candidate D.** Use `assets/workshop/thumbnail-512.png` (512 x 512 PNG, SHA-256 `9A09197C535BFD4E916F608181D2DB7178B395E2F4868A738940B946EB4152E2`). It is original and contains no Mod Loader, VTOL VR, Tacview, or Boundless Dynamics logo. |
 | First visibility | `Hidden` (the uploader maps this to Steam private). |
 | Beta visibility | `Public` community beta. |
@@ -33,10 +33,11 @@ Keep the thumbnail, visibility, Client Side tag and empty Required Items list.
 The 2026-12-22 text update added the first-flight instructions and recording
 location above the existing feature list. Both sections were visible to
 signed-out visitors on the English and German storefronts. Steam retained the
-existing item, content and preview IDs. The mod is still 0.5.2-beta.1.
+existing item, content and preview IDs at that time. The 0.6.0 update below
+keeps that guide and links the separate offline viewer.
 
 ```text
-[h1]Tacview Singleplayer Recorder — 0.5.2-beta.1 Community Beta[/h1]
+[h1]Tacview Singleplayer Recorder — 0.6.0-beta.1 Community Beta[/h1]
 
 Records supported VTOL VR single-player missions as Tacview ACMI 2.2 files for post-flight review.
 
@@ -59,14 +60,22 @@ Records supported VTOL VR single-player missions as Tacview ACMI 2.2 files for p
 [*]Missing terrain or wrong aircraft labels? Restart Tacview after the first flight on a map and keep Auto Terrain Switch enabled.
 [/list]
 
+[h2]New in 0.6.0 · Review your flight[/h2]
+[list]
+[*]In Tacview, select a takeoff or touchdown event to review your indicated airspeed, angle of attack and remaining fuel at that moment.
+[*]New recordings include available player IAS, TAS, angle of attack, vertical G, fuel, ground contact, landing gear and arresting hook status.
+[*]For offline charts, [url=https://github.com/kerimala/vtolvr-tacview-recorder/releases/tag/v0.6.0-beta.1]download FlightReview.html from GitHub Releases[/url]. Open it in your browser and drop your completed [b].acmi[/b] onto the demo. You can follow the route, jump to events and save a CSV without uploading anything.
+[*]Older recordings still show the route, altitude, pitch and bank. Extra instrument data requires a new flight with this version.
+[/list]
+
 [h2]Features[/h2]
 [list]
 [*]Aircraft, weapons, ground/sea units, mission context, flares, and chaff
 [*]Local Tacview terrain companion with matching MapId switching
-[*]Experimental Akutan Campaign terrain path; broader live validation is still requested
+[*]Experimental Akutan terrain with corrected tile discovery and background processing
 [*]Reviewed aircraft and stock Carrier/Escort Cruiser visual proxy shapes
 [*]Automatic Tacview labels for all six flyable aircraft, including the EF-24G/F-4 label fix
-[*]Live `Projectile+Bullet` samples from real VTOL VR Bullet instances for observed cannon fire
+[*]Sampled gun rounds and improved tracking for guided weapons
 [/list]
 
 [h2]Requirements[/h2]
@@ -78,12 +87,12 @@ Records supported VTOL VR single-player missions as Tacview ACMI 2.2 files for p
 [h2]Important[/h2]
 [list]
 [*]Single-player only. Multiplayer sessions are intentionally not recorded.
-[*]0.5.2 detects missions natively and no longer requires VTOLAPI. Other mods may still need it.
-[*]Terrain is a locally generated heightfield, not VTOL VR textures or game assets.
+[*]The recorder works without VTOLAPI. Other mods may still need it.
+[*]Terrain is a locally generated heightfield. Updated map IDs trigger a one-time rebuild on each map.
 [*]Aircraft and ship shapes are visual proxies.
 [*]After updating, load the mod once and restart Tacview to activate aircraft labels. Existing recordings also benefit.
-[*]0.5.2 finalized a Target Practice recording on VTOL VR 1.13.4m1 despite a VTOLAPI startup error. Carrier Landing Practice on Akutan remains a live test target.
-[*]Gun bullets follow the real pooled Bullet transform until its lifecycle teardown; they are not an exact round count, hit log, or ballistic replay.
+[*]This build passed offline checks. Cockpit comparisons, VR performance and playback on Akutan still need live testing.
+[*]Gun tracks sample pooled rounds. They cannot provide an exact round count or hit log.
 [*]After a newly generated terrain cache, restart Tacview before opening the finalized ACMI and keep Auto Terrain Switch enabled.
 [/list]
 

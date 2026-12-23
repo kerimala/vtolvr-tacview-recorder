@@ -1,5 +1,24 @@
 # Community-beta release record
 
+## 0.6.0-beta.1 · 2026-12-23
+
+This update adds player instruments, confirmed takeoffs and landings,
+offline review, CSV export and recorder fixes. See the
+[release notes](docs/RELEASE_NOTES_0.6.0_BETA.md) and
+[validation instructions](docs/FLIGHT_TELEMETRY.md#live-validation).
+
+- Build and test both configurations with deployment disabled. Run the
+  offline viewer tests separately.
+- Prepare the ZIP, DLL-only Workshop folder, viewer, synthetic ACMI and
+  SHA-256 checksums with `tools\PrepareBeta.ps1`. Compare both DLLs with a
+  clean build. Keep user recordings, generated terrain, symbols and game
+  assemblies out of the public downloads.
+- Publish from the public source tree. Update existing Workshop item
+  `3798566504` and keep its screenshot, visibility, Client Side tag and
+  empty dependency list. Verify the downloads against the packaged files.
+- The new beta still needs a fresh VR flight, cockpit readings, Tacview
+  playback and the remaining live coverage below.
+
 ## 0.5.2-beta.1 preparation — 2026-10-31
 
 The owner authorized publishing the beta on 2026-11-08 based on the successful

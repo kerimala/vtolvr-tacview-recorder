@@ -17,7 +17,7 @@ body:
     attributes:
       label: Recorder version
       description: Copy the exact version you tested, or state `N/A - not version-specific`.
-      placeholder: "0.5.2-beta.1 or N/A"
+      placeholder: "0.6.0-beta.1 or N/A"
     validations:
       required: true
 

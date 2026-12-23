@@ -528,7 +528,7 @@ public sealed class TacviewCoreTests
     }
 
     [Fact]
-    public void LocalManifestIdentifiesV052BetaWithoutWorkshopDependencies()
+    public void LocalManifestIdentifiesV060BetaWithoutWorkshopDependencies()
     {
         string repositoryRoot = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory,
@@ -539,7 +539,7 @@ public sealed class TacviewCoreTests
         JsonElement root = manifest.RootElement;
 
         Assert.Equal(
-            "Tacview Singleplayer Recorder [0.5.2-beta.1]",
+            "Tacview Singleplayer Recorder [0.6.0-beta.1]",
             root.GetProperty("Title").GetString());
         string description = root.GetProperty("Description").GetString();
         Assert.Contains("Load on Start", description);
@@ -549,6 +549,8 @@ public sealed class TacviewCoreTests
         Assert.Contains(".acmi", description);
         Assert.Contains("terrain", description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Community beta", description);
+        Assert.Contains("FlightReview.html", description);
+        Assert.Contains("player instruments", description);
         Assert.Contains("pooled VTOL VR Bullet", description);
         Assert.True(root.GetProperty("MetaData").GetProperty("AllowLoadOnStart").GetBoolean());
         Assert.Equal(0, root.GetProperty("PublishFieldId").GetInt32());

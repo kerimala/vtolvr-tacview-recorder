@@ -39,7 +39,7 @@ body:
     attributes:
       label: Recorder version
       description: Copy the exact version from the package or release notes.
-      placeholder: "e.g. 0.5.2-beta.1 (Workshop)"
+      placeholder: "e.g. 0.6.0-beta.1 (Workshop)"
     validations:
       required: true
 
