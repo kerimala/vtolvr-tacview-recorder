@@ -105,12 +105,14 @@ $viewerHash = (Get-FileHash -LiteralPath $viewerPath -Algorithm SHA256).Hash.ToL
 $flightHash = (Get-FileHash -LiteralPath $flightPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $checksumPath = Join-Path $releaseRoot 'SHA256SUMS.txt'
 Assert-ArtifactPath $checksumPath
-@(
+$checksumLines = @(
     "$zipHash  $([IO.Path]::GetFileName($zipPath))"
     "$dllHash  VTOLVRTacviewSPRecorder/$dllName"
     "$viewerHash  $([IO.Path]::GetFileName($viewerPath))"
     "$flightHash  $([IO.Path]::GetFileName($flightPath))"
-) | Set-Content -LiteralPath $checksumPath -Encoding ASCII
+)
+# A CR before LF becomes part of the filename for some sha256sum builds.
+[IO.File]::WriteAllText($checksumPath, ($checksumLines -join "`n") + "`n", [Text.Encoding]::ASCII)
 Write-Output "Prepared local beta $betaVersion (not deployed or published)."
 Write-Output "ZIP: $zipPath"
 Write-Output "Workshop staging: $workshopRoot"

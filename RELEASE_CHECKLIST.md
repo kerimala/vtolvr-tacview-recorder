@@ -7,17 +7,27 @@ offline review, CSV export and recorder fixes. See the
 [release notes](docs/RELEASE_NOTES_0.6.0_BETA.md) and
 [validation instructions](docs/FLIGHT_TELEMETRY.md#live-validation).
 
-- Build and test both configurations with deployment disabled. Run the
-  offline viewer tests separately.
-- Prepare the ZIP, DLL-only Workshop folder, viewer, synthetic ACMI and
-  SHA-256 checksums with `tools\PrepareBeta.ps1`. Compare both DLLs with a
-  clean build. Keep user recordings, generated terrain, symbols and game
-  assemblies out of the public downloads.
-- Publish from the public source tree. Update existing Workshop item
-  `3798566504` and keep its screenshot, visibility, Client Side tag and
-  empty dependency list. Verify the downloads against the packaged files.
-- The new beta still needs a fresh VR flight, cockpit readings, Tacview
-  playback and the remaining live coverage below.
+- [x] Built Debug and Release with deployment disabled and zero warnings.
+  All 251 core tests and 81 lifecycle tests passed in each configuration.
+  All six offline viewer tests passed.
+- [x] Rebuilt from a clean export of the public source. The DLL, viewer and
+  synthetic ACMI matched the release files byte for byte. The ZIP contains
+  only the DLL and manifest. The Workshop package contains only the DLL.
+- [x] Published the [GitHub prerelease](https://github.com/kerimala/vtolvr-tacview-recorder/releases/tag/v0.6.0-beta.1)
+  and updated [Workshop item 3798566504](https://steamcommunity.com/sharedfiles/filedetails/?id=3798566504).
+  Verified the public description and [change note](https://steamcommunity.com/sharedfiles/filedetails/changelog/3798566504).
+  The preview, visibility, Client Side tag and empty dependency list were preserved.
+- [x] Downloaded the Workshop update and all four GitHub assets. Both
+  downloads contained the same DLL. After extracting the ZIP next to the
+  downloads, `sha256sum --check SHA256SUMS.txt` verified all four entries.
+  The published checksum file uses LF line endings for compatibility.
+- [ ] Complete a new VR flight, compare the cockpit readings with the
+  recording, check Tacview playback and finish the live matrix in [TESTING.md](TESTING.md).
+
+| Published file | SHA-256 |
+| --- | --- |
+| `VTOLVRTacviewSPRecorder.dll` | `ff45d9768d134b1edc14351a7d04f6f1c87343380f61ea65fbf76b664c920896` |
+| `Tacview-Singleplayer-Recorder-0.6.0-beta.1.zip` | `c48cbd9c9d5ed705b2a426076a9b8c26c4312a01cdd10f1ea137853737296db8` |
 
 ## 0.5.2-beta.1 preparation — 2026-10-31
 
