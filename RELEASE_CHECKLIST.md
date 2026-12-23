@@ -1,5 +1,42 @@
 # Community-beta release record
 
+## 0.7.0-beta.1 · 2026-12-23
+
+The recorder now saves radar searches, confirmed locks, EW transmissions
+and radar interference indications. The [release notes](docs/RELEASE_NOTES_0.7.0_BETA.md)
+explain how to install the separate Tacview add-on and try the demo.
+
+- [x] Built the public source in Debug and Release with deployment off
+  and warnings treated as errors. All 263 core tests and 90 lifecycle
+  tests passed in each configuration. The seven offline viewer tests
+  and Lua 5.3 sensor tests passed.
+- [x] Rebuilt from a clean export of the public tree. The DLL, both ZIP
+  contents, viewer and two synthetic flights matched the tested files.
+  The game ZIP contains the DLL and manifest. The Tacview ZIP contains
+  only the Lua add-on and its guide. Workshop staging contains one DLL.
+- [x] Published the [GitHub prerelease](https://github.com/kerimala/vtolvr-tacview-recorder/releases/tag/v0.7.0-beta.1).
+  Downloaded all six assets without signing in. The downloads matched the
+  build byte for byte. Extracted the game ZIP alongside the downloads and
+  checked all six entries using `sha256sum --check SHA256SUMS.txt`.
+- [x] Updated [Workshop item 3798566504](https://steamcommunity.com/sharedfiles/filedetails/?id=3798566504)
+  with the new DLL, loader metadata, description and
+  [change note](https://steamcommunity.com/sharedfiles/filedetails/changelog/3798566504).
+  Steam returned success. The public API confirmed the description and
+  new content ID. The preview, visibility, Client Side tag and empty
+  dependency list were preserved. The subscribed download contained only
+  the DLL and matched the extracted GitHub copy.
+- [x] Checked the fictional 40-second flight through Tacview 1.9.5.201.
+  The original and compressed save produced matching sensor geometry to
+  the nearest meter at all 201 sample times.
+- [ ] Complete the [live checks](docs/RADAR_AND_EW.md#remaining-in-game-checks)
+  in VR, compare with cockpit readings and inspect the final 3D display.
+
+| Published file | SHA-256 |
+| --- | --- |
+| `VTOLVRTacviewSPRecorder.dll` | `3fe596976ee54f62b6fe45ed9de859ea381e83370e97efd60b6bbfe03ef84e00` |
+| `Tacview-Singleplayer-Recorder-0.7.0-beta.1.zip` | `650aa27ce1174bc13d24a91da79bdf089fccdc59c88206d99fb4156505c5a6f3` |
+| `VTOL-VR-Sensors-0.7.0-beta.1.zip` | `cd66391d19ac4c630e6b5e3f74429d51de685a3bb857c218ef84e9be2ca79ec5` |
+
 ## 0.6.0-beta.1 · 2026-12-23
 
 This update adds player instruments, confirmed takeoffs and landings,
