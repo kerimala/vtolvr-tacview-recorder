@@ -4,6 +4,9 @@
 ready. Leave the mission to save the flight, then open the newest `.acmi` in
 Tacview. There is no record button. Tacview can stay closed while you fly.
 
+**New in 0.7.0** · [Set up the optional radar and EW display](#radar-and-electronic-warfare)
+or [try the example flight](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.7.0-beta.1/VTOL-VR-Radar-and-EW.acmi).
+
 ## How to record your first flight
 
 1. Install [VTOL VR Mod Loader](https://store.steampowered.com/app/3018410/VTOL_VR_Mod_Loader/)
@@ -42,18 +45,42 @@ in OneDrive. The filename includes the UTC start time and mission name.
 ### Manual installation
 
 Use this option if you don't use the Workshop copy. Close VTOL VR and the Mod
-Loader. Download the recorder ZIP from [GitHub Releases](https://github.com/kerimala/vtolvr-tacview-recorder/releases)
+Loader. Download [Tacview-Singleplayer-Recorder-0.7.0-beta.1.zip](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.7.0-beta.1/Tacview-Singleplayer-Recorder-0.7.0-beta.1.zip)
 and extract its `VTOLVRTacviewSPRecorder` folder into the game's `@Mod Loader/Mods/`
 directory. The folder should contain `VTOLVRTacviewSPRecorder.dll` and `item.json`.
 Open the Mod Loader and continue from step 3. Keep only one copy enabled.
 
+## Radar and electronic warfare
+
+The recorder saves available radar sweeps, confirmed locks and active
+jammer transmissions automatically on new single-player flights. To see
+the colored cones and lock lines in Tacview, install **VTOL VR Sensors**
+once. This optional add-on is a separate download for Workshop users too.
+
+1. Close Tacview and download [VTOL-VR-Sensors-0.7.0-beta.1.zip](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.7.0-beta.1/VTOL-VR-Sensors-0.7.0-beta.1.zip).
+2. Press **Win + R** and open `%APPDATA%\Tacview`. Create `AddOns` if
+   needed. Extract the `VTOL-VR-Sensors` folder into it. You should have
+   `%APPDATA%\Tacview\AddOns\VTOL-VR-Sensors\main.lua`.
+3. In Tacview, enable **VTOL VR Sensors** under **Add-ons → Enable/Disable
+   Add-ons**. Restart Tacview if the sensor menu is missing.
+4. Open [the 40-second example](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.7.0-beta.1/VTOL-VR-Radar-and-EW.acmi).
+   Select the blue EF-24G and zoom out. At **6 s** look for the cyan
+   search beam. At **12 s** check the two jammer beams and amber lock.
+   At **23 s** the ship transmits and the EF-24G reports **JAM RX**.
+
+The 10 km EW guides show direction and angular spread. Their length
+does not measure effective range. Older flights have no sensor samples.
+See the [color key and controls](tacview/VTOL-VR-Sensors/README.md)
+and [sensor details](docs/RADAR_AND_EW.md).
+
 ## Status
 
-**0.6.0-beta.1 — community beta.** New flights can include player instruments
-and confirmed takeoffs and landings. The optional [offline viewer](#flight-review)
-also works with earlier recorder files. See the [release notes](docs/RELEASE_NOTES_0.6.0_BETA.md).
-This beta passed offline tests. Cockpit comparisons, a fresh VR flight and
-Tacview playback with this build are still pending.
+**[0.7.0-beta.1 community beta](https://github.com/kerimala/vtolvr-tacview-recorder/releases/tag/v0.7.0-beta.1)**
+adds [radar and electronic warfare](#radar-and-electronic-warfare). The
+recorder passed offline tests and the example flight was checked through
+Tacview 1.9.5's Lua interface. A fresh VR flight, cockpit comparisons,
+visual inspection and headset performance checks remain open. See the
+[release notes](docs/RELEASE_NOTES_0.7.0_BETA.md).
 
 With 0.5.2, Target Practice on VTOL VR v1.13.4m1 produced a finalized 26-minute, 57-second
 recording on 2026-11-07 even though VTOLAPI threw during initialization.
@@ -82,7 +109,7 @@ In Tacview, open the event log and select a takeoff or touchdown to review
 your speed, angle of attack and remaining fuel. These instruments require
 a new flight recorded with 0.6.0 or later.
 
-For an offline review, [download FlightReview.html](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.6.0-beta.1/FlightReview.html)
+For an offline review, [download FlightReview.html](https://github.com/kerimala/vtolvr-tacview-recorder/releases/download/v0.7.0-beta.1/FlightReview.html)
 and open the saved file in your browser. The demo is a synthetic training
 circuit. Drop your completed `.acmi` onto the page to replace it with your
 own flight. Click a chart to seek, select an event to see the
@@ -98,6 +125,8 @@ and a reproducible synthetic flight.
 - Player and AI aircraft
 - Available player instruments, fuel, ground contact, gear and hook status
 - Confirmed player takeoffs and landings
+- Radar scan direction and aperture, one confirmed radar lock per platform,
+  jammer transmissions and radar interference indications (0.7.0 and later)
 - Missiles, bombs, and rockets
 - Ground and sea units
 - Airbases, bullseyes, and mission information
@@ -237,9 +266,10 @@ staging, and checksums after running both test suites:
 .\tools\PrepareBeta.ps1
 ```
 
-The outputs are under `artifacts\beta\0.6.0-beta.1\`. The script checks the
+The outputs are under `artifacts\beta\0.7.0-beta.1\`. The script checks the
 manifest and DLL versions, validates the staging contents and builds the
-standalone viewer and synthetic ACMI separately from the mod. It runs locally.
+viewer, two synthetic ACMIs and optional Tacview add-on separately from the
+game mod. It runs locally.
 
 For a future Workshop upload, a separate PDB-free staging folder can be built
 without changing the local installation:
@@ -306,7 +336,7 @@ code and artwork. The owner-approved Candidate D is finalized at
 only the approved artwork is included in the public repository.
 The publication process and draft community materials are in
 [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), [CHANGELOG.md](CHANGELOG.md),
-[docs/RELEASE_NOTES_0.6.0_BETA.md](docs/RELEASE_NOTES_0.6.0_BETA.md),
+[docs/RELEASE_NOTES_0.7.0_BETA.md](docs/RELEASE_NOTES_0.7.0_BETA.md),
 and [docs/WORKSHOP_LISTING_DRAFT.md](docs/WORKSHOP_LISTING_DRAFT.md). Publication uses a clean initial Git history. No third-party endorsement is claimed.
 
 Community feedback is triaged through the [GitHub issue

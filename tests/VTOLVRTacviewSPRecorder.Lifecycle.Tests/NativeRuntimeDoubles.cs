@@ -13,7 +13,7 @@ namespace UnityEngine
         public static void Reset() => quitting = null;
     }
 
-    public sealed class Transform
+    public sealed partial class Transform
     {
         public string name;
         public Transform parent;

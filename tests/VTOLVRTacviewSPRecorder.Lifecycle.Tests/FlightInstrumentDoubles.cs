@@ -1,5 +1,5 @@
 // Only the read-only surface used by VtolOwnshipTelemetry.
-public sealed class Actor
+public sealed partial class Actor
 {
     public bool alive = true;
     public bool isActiveAndEnabled = true;

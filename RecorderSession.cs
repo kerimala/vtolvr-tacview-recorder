@@ -29,6 +29,7 @@ internal sealed class RecorderSession : IDisposable
     private EntityFrameCollector _frameCollector;
     private WarningThrottle _warningThrottle;
     private VtolEntityRegistryAdapter _entityAdapter;
+    private VtolSensorAdapter _sensors;
     private VtolWeaponRegistryAdapter _weaponAdapter;
     private VtolGunTracerAdapter _gunTracerAdapter;
     private VtolCountermeasureRegistryAdapter _countermeasureAdapter;
@@ -100,6 +101,9 @@ internal sealed class RecorderSession : IDisposable
             _frameCollector = new EntityFrameCollector(_sampleScheduler);
             _warningThrottle = new WarningThrottle(10.0);
             _entityAdapter = new VtolEntityRegistryAdapter(_mapManager, _entityRegistry);
+            _sensors = new VtolSensorAdapter(_entityRegistry);
+            _entityAdapter.ActorTracked += _sensors.TrackOwner;
+            _entityAdapter.ActorRemoved += _sensors.UntrackOwner;
             _weaponAdapter = new VtolWeaponRegistryAdapter(_mapManager, _entityRegistry);
             _entityAdapter.ActorTracked += _weaponAdapter.TrackOwner;
             _entityAdapter.ActorRemoved += _weaponAdapter.UntrackOwner;
@@ -330,7 +334,17 @@ internal sealed class RecorderSession : IDisposable
                     update.Entity.Metadata));
             }
 
-            if (_frameUpdates.Count > 0 || _frameEvents.Count > 0)
+            Dictionary<ulong, SensorState> sensors = null;
+            try
+            {
+                sensors = _sensors.Collect(now);
+            }
+            catch (Exception ex)
+            {
+                LogRefreshWarning(now, $"Radar/EW collection skipped: {ex.Message}");
+            }
+
+            if (_frameUpdates.Count > 0 || _frameEvents.Count > 0 || sensors != null)
             {
                 try
                 {
@@ -338,7 +352,8 @@ internal sealed class RecorderSession : IDisposable
                         now - _sessionStartRealtime,
                         _frameUpdates,
                         _frameEvents,
-                        in instruments);
+                        in instruments,
+                        sensors);
                 }
                 catch (Exception ex)
                 {
@@ -468,6 +483,12 @@ internal sealed class RecorderSession : IDisposable
     {
         if (_entityAdapter != null)
         {
+            if (_sensors != null)
+            {
+                _entityAdapter.ActorTracked -= _sensors.TrackOwner;
+                _entityAdapter.ActorRemoved -= _sensors.UntrackOwner;
+            }
+
             if (_weaponAdapter != null)
             {
                 _entityAdapter.ActorTracked -= _weaponAdapter.TrackOwner;
@@ -487,6 +508,7 @@ internal sealed class RecorderSession : IDisposable
             }
         }
 
+        _sensors = null;
         _countermeasureAdapter?.Dispose();
         _countermeasureAdapter = null;
         _gunTracerAdapter?.Dispose();

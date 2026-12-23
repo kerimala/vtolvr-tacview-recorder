@@ -13,6 +13,20 @@ const header = "FileType=text/acmi/tacview\nFileVersion=2.2\n" +
 const pose = "T=7|51|80|0|5|30|100|200|30,Type=Air+FixedWing";
 const read = text => parseFlight(new Blob([header, text]));
 
+test("radar and EW changes do not create extra positions, pilots or landing events", async () => {
+  const { tracks } = await read(
+    "#0\n100," + pose + "\n2A1," + pose + "\n" +
+    "#0.2\n100,RadarMode=1,RadarRange=16000,VTOLEW=1:0;NOISE:2:60:45:0:44.4:2A1\n" +
+    "2A1,LockedTargetMode=1,LockedTarget=100,VTOLEW=1:1\n" +
+    "0,Event=Message|100|EW NOISE Low\n#0.4\n100,RadarMode=0,VTOLEW=1:0\n" +
+    "#0.6\n100,T=||100||||||\n");
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].points.length, 2);
+  assert.equal(tracks[0].events.length, 0);
+  assert.equal(tracks[0].points[1].altitude, 100);
+  assert.doesNotMatch(csv(tracks[0]), /NOISE|Radar|VTOLEW/);
+});
+
 test("sparse updates retain previous readings, support zero and mark the first contact", async () => {
   const { tracks } = await read(
     "#0\n100," + pose + ",IAS=0,OnGround=1,FuelWeight=2900\n" +

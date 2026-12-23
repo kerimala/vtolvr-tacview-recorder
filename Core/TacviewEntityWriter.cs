@@ -100,7 +100,7 @@ internal sealed class UnconfirmedMapIdSuppressor : IUnconfirmedMapIdSuppressor
     }
 }
 
-public sealed class TacviewEntityWriter : IDisposable
+public sealed partial class TacviewEntityWriter : IDisposable
 {
     public const ulong OwnshipObjectId = 0x100;
 
@@ -270,7 +270,8 @@ public sealed class TacviewEntityWriter : IDisposable
         double relativeTimeSeconds,
         List<TacviewEntityUpdate> updates,
         List<TacviewEvent> events,
-        in OwnshipTelemetry instruments)
+        in OwnshipTelemetry instruments,
+        Dictionary<ulong, SensorState> sensors = null)
     {
         ThrowIfDisposed();
 
@@ -306,6 +307,10 @@ public sealed class TacviewEntityWriter : IDisposable
             }
         }
 
+        // A platform can change its scan or lock without moving. Stage it
+        // after all new objects exist, and before any target disappears.
+        bool stagedSensors = StageSensors(sensors);
+
         // Stage contact history alongside the pose. If the write or flush
         // fails, retrying this frame must still produce the transition.
         OwnshipFlightPhase nextPhase = _flightPhase;
@@ -335,6 +340,12 @@ public sealed class TacviewEntityWriter : IDisposable
         }
 
         CommitFrame();
+        if (stagedSensors)
+        {
+            var old = _lastSensors;
+            _lastSensors = _nextSensors;
+            _nextSensors = old;
+        }
         if (hasPlayerPose)
         {
             _lastInstruments = instruments;

@@ -1,5 +1,9 @@
 # VTOL VR aircraft labels for Tacview
 
+For radar, lock and electronic warfare visualization in 0.7.0 and
+later, see [VTOL VR Sensors](VTOL-VR-Sensors/README.md). That add-on is
+installed separately from the aircraft labels.
+
 This bundled database companion supplies the original names for all six
 flyable VTOL VR aircraft and retains the recorder's model proxies. It fixes
 EF-24G recordings labelled as F-4 despite an explicit F-14 Shape.

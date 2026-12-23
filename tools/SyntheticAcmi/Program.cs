@@ -12,15 +12,27 @@ internal static class Program
     {
         bool flight = args.Length == 2 && args[0] == "--flight";
         bool review = args.Length == 2 && args[0] == "--review";
-        if ((!flight && !review && args.Length != 1) || string.IsNullOrWhiteSpace(args[^1]) ||
+        bool sensors = args.Length == 2 && args[0] == "--sensors";
+        if ((!flight && !review && !sensors && args.Length != 1) || string.IsNullOrWhiteSpace(args[^1]) ||
             args[^1].StartsWith("--", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine("Usage: SyntheticAcmi [--flight | --review] <absolute-output-path>");
+            Console.Error.WriteLine("Usage: SyntheticAcmi [--flight | --review | --sensors] <absolute-output-path>");
             return 2;
         }
 
         string outputPath = Path.GetFullPath(args[^1]);
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath) ?? ".");
+
+        if (sensors)
+        {
+            string demo = SyntheticSensors.Generate();
+            Require(demo.Contains("RadarMode=1") && demo.Contains("RadarMode=0"), "Missing radar transition.");
+            Require(demo.Contains("LockedTarget=2A1") && demo.Contains("LockedTargetMode=0"), "Missing lock.");
+            Require(demo.Contains(";NOISE:") && demo.Contains(";DRFM:") && demo.Contains(";SAS:"), "Missing EW.");
+            File.WriteAllText(outputPath, demo, new UTF8Encoding(true));
+            Console.WriteLine($"SYNTHETIC_SENSORS={outputPath}");
+            return 0;
+        }
 
         if (flight || review)
         {

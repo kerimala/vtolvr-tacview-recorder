@@ -1,4 +1,4 @@
-# Creates local mod packages, an offline viewer and a synthetic flight.
+# Creates local mod packages, a separate Tacview add-on and two synthetic flights.
 [CmdletBinding()]
 param()
 
@@ -42,7 +42,10 @@ $releaseRoot = Join-Path $betaRoot 'release'
 $zipPath = Join-Path $releaseRoot "Tacview-Singleplayer-Recorder-$betaVersion.zip"
 $viewerPath = Join-Path $releaseRoot 'FlightReview.html'
 $flightPath = Join-Path $releaseRoot 'VTOL-VR-Training-Circuit.acmi'
-foreach ($path in @($testRoot, $workshopRoot, $releaseRoot, $zipPath, $viewerPath, $flightPath)) { Assert-ArtifactPath $path }
+$sensorPath = Join-Path $releaseRoot 'VTOL-VR-Radar-and-EW.acmi'
+$addonPath = Join-Path $releaseRoot "VTOL-VR-Sensors-$betaVersion.zip"
+foreach ($path in @($testRoot, $workshopRoot, $releaseRoot, $zipPath, $viewerPath, $flightPath,
+        $sensorPath, $addonPath)) { Assert-ArtifactPath $path }
 
 $dotnetCommand = Get-Command dotnet -ErrorAction SilentlyContinue
 $dotnetPath = if ($dotnetCommand) { $dotnetCommand.Source } else { Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
@@ -72,13 +75,15 @@ if ($fileVersion.ProductVersion -ne $betaVersion -or $fileVersion.FileVersion -n
 }
 
 New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
-# Both downloads come from the deterministic generator. Never select a
+# Both flights come from the deterministic generator. Never select a
 # recording from the user's flight folder when preparing a public release.
 $generator = Join-Path $repositoryRoot 'tools\SyntheticAcmi\SyntheticAcmi.csproj'
 & $dotnetPath run --project $generator -c Release -- --flight $flightPath
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic flight generation failed.' }
 & $dotnetPath run --project $generator -c Release --no-build -- --review $viewerPath
 if ($LASTEXITCODE -ne 0) { throw 'Offline viewer generation failed.' }
+& $dotnetPath run --project $generator -c Release --no-build -- --sensors $sensorPath
+if ($LASTEXITCODE -ne 0) { throw 'Synthetic radar and EW flight generation failed.' }
 $flight = [IO.File]::ReadAllText($flightPath)
 $viewer = [IO.File]::ReadAllText($viewerPath)
 $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($flight))
@@ -100,9 +105,24 @@ try {
 }
 finally { $archive.Dispose(); $stream.Dispose() }
 
+# Keep Lua out of the game package. Users explicitly install it in Tacview.
+$addonRoot = Join-Path $repositoryRoot 'tacview\VTOL-VR-Sensors'
+$stream = [IO.File]::Open($addonPath, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+$archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($name in @('main.lua', 'README.md')) {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, (Join-Path $addonRoot $name), "VTOL-VR-Sensors/$name",
+            [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+}
+finally { $archive.Dispose(); $stream.Dispose() }
+
 $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $viewerHash = (Get-FileHash -LiteralPath $viewerPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $flightHash = (Get-FileHash -LiteralPath $flightPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$sensorHash = (Get-FileHash -LiteralPath $sensorPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$addonHash = (Get-FileHash -LiteralPath $addonPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $checksumPath = Join-Path $releaseRoot 'SHA256SUMS.txt'
 Assert-ArtifactPath $checksumPath
 $checksumLines = @(
@@ -110,6 +130,8 @@ $checksumLines = @(
     "$dllHash  VTOLVRTacviewSPRecorder/$dllName"
     "$viewerHash  $([IO.Path]::GetFileName($viewerPath))"
     "$flightHash  $([IO.Path]::GetFileName($flightPath))"
+    "$sensorHash  $([IO.Path]::GetFileName($sensorPath))"
+    "$addonHash  $([IO.Path]::GetFileName($addonPath))"
 )
 # A CR before LF becomes part of the filename for some sha256sum builds.
 [IO.File]::WriteAllText($checksumPath, ($checksumLines -join "`n") + "`n", [Text.Encoding]::ASCII)

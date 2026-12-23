@@ -1,7 +1,7 @@
 {
   "$schema": "https://gitlab.com/vtolvr-mods/ModLoader/-/raw/release/schema.json",
-  "Title": "Tacview Singleplayer Recorder [0.6.0-beta.1]",
-  "Description": "Enable Load on Start and click Play in the Mod Loader. Single-player flights record automatically. Leave the mission normally, then open the newest .acmi in Documents\\Tacview\\VTOL VR with Tacview 1.9.5 or newer. Multiplayer and co-op are skipped.\n\nCommunity beta with player instruments, takeoff and landing events, terrain, aircraft, weapons, surface units, flares and chaff. Download FlightReview.html from GitHub Releases for offline charts and CSV export. Akutan terrain is experimental. Gun tracks sample pooled VTOL VR Bullet objects and do not give exact round counts or hit reports.",
+  "Title": "Tacview Singleplayer Recorder [0.7.0-beta.1]",
+  "Description": "Enable Load on Start and click Play in the Mod Loader. Single-player flights record automatically. Leave the mission normally, then open the newest .acmi in Documents\\Tacview\\VTOL VR with Tacview 1.9.5 or newer. Multiplayer and co-op are skipped.\n\nCommunity beta with radar sweeps, locks, EW transmissions, player instruments, takeoff and landing events, terrain, aircraft, weapons, surface units, flares and chaff. Enable the separate VTOL VR Sensors add-on in Tacview for 3D jamming guides. Their length is illustrative. FlightReview.html provides offline charts and CSV export. Akutan terrain is experimental. Gun tracks sample pooled VTOL VR Bullet objects and do not give exact round counts or hit reports.",
   "PreviewImageUrl": "",
   "Tags": [],
   "PublishFieldId": 0,

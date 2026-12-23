@@ -39,7 +39,7 @@ body:
     attributes:
       label: Recorder version
       description: Copy the exact version from the package or release notes.
-      placeholder: "e.g. 0.6.0-beta.1 (Workshop)"
+      placeholder: "e.g. 0.7.0-beta.1 (Workshop)"
     validations:
       required: true
 
@@ -65,7 +65,7 @@ body:
     id: tacview_version
     attributes:
       label: Tacview version
-      description: Include the edition and exact version if known.
+      description: Include the edition and version. For radar or EW issues, mention whether VTOL VR Sensors is enabled.
       placeholder: "e.g. Tacview 1.9.5 Standard"
     validations:
       required: true

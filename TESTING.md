@@ -1,5 +1,21 @@
 # Community beta validation
 
+## 0.7.0-beta.1 radar and electronic warfare
+
+Debug and Release each passed **263 core tests and 90 lifecycle tests**
+against the public source tree. Both builds completed with zero warnings
+and deployment disabled. All seven viewer tests and the Lua 5.3 sensor
+overlay tests passed. The Tacview example and its compressed round trip
+produced the same rounded coordinates at all 201 sample times.
+
+Run both .NET suites, build with `DeployMod=false` and run the viewer tests
+as described below. The sensor tests cover the writer, target lifetimes,
+intermittent data and the production adapter against native test doubles.
+Run `lua5.3 tests/SensorOverlay.test.lua` from the repository root to check
+the production add-on against a small Lua SDK double. See the
+[sensor validation matrix](docs/RADAR_AND_EW.md#validation) for Tacview
+playback, measurements and the pending live checks.
+
 ## 0.6.0-beta.1 player instruments and flight review
 
 The mod built in Debug and Release against VTOL VR 1.13.4 with warnings

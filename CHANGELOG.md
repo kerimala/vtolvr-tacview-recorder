@@ -3,6 +3,21 @@
 This file records intended community-visible changes. It does not mean that a
 version has been published.
 
+## Community beta — 0.7.0-beta.1 (2026-12-23)
+
+See the [release notes](docs/RELEASE_NOTES_0.7.0_BETA.md) for the sensor
+add-on and example flight.
+
+- Record available search beams and confirmed radar locks on player, AI,
+  ground and sea platforms. Clear lost contacts and avoid assigning false
+  radar returns to real aircraft.
+- Preserve simultaneous NOISE, DRFM and SAS transmissions, their direction,
+  band, power setting and explicit aim references. Report the player's
+  radar interference indication separately.
+- Add an optional [Tacview 3D overlay](tacview/VTOL-VR-Sensors/README.md)
+  and a fictional 40-second example. EW guides illustrate direction and
+  angular falloff. Their fixed length does not represent an effective range.
+
 ## Community beta — 0.6.0-beta.1 (2026-12-23)
 
 ### Added

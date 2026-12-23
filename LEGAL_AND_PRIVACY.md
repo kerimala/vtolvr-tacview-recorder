@@ -15,16 +15,23 @@ observe their applicable licenses:
 
 ## Distribution boundary
 
-Packages contain this mod's original DLL and installation metadata only.
-They contain no game assemblies, Tacview models, extracted maps, textures,
-generated terrain caches, recordings, private logs, credentials, or PDB files.
+The game ZIP contains the recorder DLL and installation metadata. The
+Workshop package contains only the DLL. The optional Tacview add-on ZIP
+contains the Lua source and its instructions. Both example flights are
+generated from fictional scenarios.
+
+These downloads contain no game assemblies, Tacview models, extracted maps,
+textures, generated terrain caches, personal recordings, private logs,
+credentials or PDB files.
 Terrain heightfields are generated locally from each user's installed game.
 Do not redistribute those derived caches or extracted game assets.
 
 ## Privacy
 
 The recorder has no automatic telemetry, crash-reporting, or upload channel.
-Recordings can contain pilot names, mission information and local paths.
+Recordings can contain pilot names, mission information, radar and EW
+activity and local paths. The optional add-on reads the recording in Tacview
+and does not send data anywhere.
 Before manually sharing a bug report, follow [SUPPORT.md](SUPPORT.md) and
 redact private information. Never attach terrain RAW/XML files or credentials.
 

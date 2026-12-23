@@ -20,5 +20,12 @@
     <Compile Include="..\..\VtolAkutanHierarchy.cs" Link="Runtime\VtolAkutanHierarchy.cs" />
     <Compile Include="..\..\VtolOwnshipTelemetry.cs" Link="Runtime\VtolOwnshipTelemetry.cs" />
     <Compile Include="..\..\Core\OwnshipTelemetry.cs" Link="Core\OwnshipTelemetry.cs" />
+    <Compile Include="..\..\VtolSensorAdapter.cs" Link="Runtime\VtolSensorAdapter.cs" />
+    <Compile Include="..\..\Core\SensorTelemetry.cs" Link="Core\SensorTelemetry.cs" />
+    <Compile Include="..\..\Core\EntityRegistry.cs" Link="Core\EntityRegistry.cs" />
+    <Compile Include="..\..\Core\EntityKind.cs" Link="Core\EntityKind.cs" />
+    <Compile Include="..\..\Core\EntityMetadata.cs" Link="Core\EntityMetadata.cs" />
+    <Compile Include="..\..\Core\TrackedEntity.cs" Link="Core\TrackedEntity.cs" />
+    <Compile Include="..\..\Core\ReferenceEqualityComparer.cs" Link="Core\ReferenceEqualityComparer.cs" />
   </ItemGroup>
 </Project>
